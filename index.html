@@ -21,7 +21,7 @@ html, body {
 }
 #safe { position: fixed; left: env(safe-area-inset-left); right: env(safe-area-inset-right); top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); pointer-events: none; }
 #game {
-  position: absolute; display: block; touch-action: none;
+  position: absolute; display: block; touch-action: none; transform-origin: 50% 50%;
   image-rendering: pixelated; image-rendering: crisp-edges; image-rendering: -moz-crisp-edges;
 }
 #namein {
@@ -29,15 +29,6 @@ html, body {
   background: transparent; color: transparent; caret-color: transparent; font-size: 16px;
   -webkit-user-select: text; user-select: text; touch-action: manipulation;
 }
-#rotate {
-  position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-  background: #0d0b14; color: #fffdf4; text-align: center;
-  font: 700 26px/1.25 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 2px;
-}
-#rotate .sub { font-size: 14px; color: #b3b2cc; }
-#rotate .msg { color: #ffd447; }
-#rotate .phone { width: 46px; height: 80px; border: 5px solid #fffdf4; border-radius: 8px; animation: rot 1.6s steps(4) infinite; }
-@keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 
 </style>
 </head>
@@ -45,10 +36,9 @@ html, body {
 <div id="safe"></div>
 <canvas id="game" width="480" height="270"></canvas>
 <input id="namein" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Ad Soyad">
-<div id="rotate"><div class="phone"></div><div class="msg">TELEFONU<br>YATAY ÇEVİR</div><div class="sub">OYUN BEKLİYOR</div></div>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// THE ART OF ADAPTATION — build 2026-12-16 23:28 (8a3fdbf2)
+// THE ART OF ADAPTATION — build 2026-12-16 23:46 (d40c5e0c)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -1763,6 +1753,7 @@ const GLYPHS = {
   '[': ['###', '#..', '#..', '#..', '#..', '#..', '###'],
   ']': ['###', '..#', '..#', '..#', '..#', '..#', '###'],
   '@': ['.###.', '#...#', '#.###', '#.#.#', '#.###', '#....', '.###.'],
+  '↻': ['.##.#', '#..##', '#.###', '#....', '#...#', '#...#', '.###.'],
 };
 const DIACRITIC = { // rows relative to glyph top (negative = above, >=7 below)
   dot: [[-2, [0]]], uml: [[-2, [-1, 1]]], breve: [[-3, [-2, 2]], [-2, [-1, 0, 1]]], ced: [[7, [0]], [8, [-1]]],
@@ -3158,7 +3149,7 @@ function drawOverlays(ctx, G) {
     if (ev.t <= EVENTS.WARN) {
       if ((f >> 3) & 1) { text(ctx, '!', W / 2, HUD_H + 10, { s: 4, c: 'o', align: 'center', outline: '0' }); }
       text(ctx, EVENT_NAMES[ev.type], W / 2, HUD_H + 44, { s: 2, c: 'r', align: 'center', outline: '0', crit: true });
-    } else text(ctx, EVENT_NAMES[ev.type], W - 8, HUD_H + 6, { c: (f >> 4) & 1 ? 'o' : 'r', align: 'right', outline: '0' });
+    } else text(ctx, EVENT_NAMES[ev.type], 8, HUD_H + 30, { c: (f >> 4) & 1 ? 'o' : 'r', outline: '0' });
     if (ev.type === 'glitch' && ev.t > EVENTS.WARN) { const s = (f >> 2) % 9 === 0 ? 4 : 3; text(ctx, 'OUT OF SCOPE', W / 2 + ((f * 3) % 5) - 2, 120, { s, c: 'o', align: 'center', outline: '0' }); }
   }
   // banners
@@ -3406,19 +3397,66 @@ function panel(ctx, x, y, w, h, k = '4') { rect(ctx, x - 1, y - 1, w + 2, h + 2,
 const TITLE_SC = [{ face: '7', hi: '7', lo: '5', shadow: '0' }, { face: 'r', hi: 's', lo: 'q', shadow: '0' }];   // film S03
 
 // ---- logo / title -----------------------------------------------------------------------------------
-function drawTitleScreen(ctx, t, info) {
+// warn = the screen is portrait: a rotation-lock note above "DOKUN VE BAŞLA" (never shown in landscape)
+function drawTitleScreen(ctx, t, warn, info) {
   drawBackdrop(ctx, 'title', R(t * 20));
-  text(ctx, CONFIG.STUDIO, W / 2, 14, { s: 2, c: '7', align: 'center', outline: '0', crit: true });
-  rect(ctx, W / 2 - 70, 32, 140, 1, '4');
-  blockText(ctx, CONFIG.TITLE_1, W / 2, 44, 5, TITLE_SC[0], 'center');
-  blockText(ctx, CONFIG.TITLE_2, W / 2, 90, 6, TITLE_SC[1], 'center');
-  // ÇAĞLA waits on the walkway, like the film's S03
-  drawPerson(ctx, 70, FLOOR + 1, { pose: 'idle', t, s: 2 });
-  const pw = textWidth('ÇAĞLA') + 8; rect(ctx, 70 - pw / 2 - 1, FLOOR - 66, pw + 2, 15, 'r'); rect(ctx, 70 - pw / 2, FLOOR - 65, pw, 13, '0'); text(ctx, 'ÇAĞLA', 70, FLOOR - 62, { c: '7', align: 'center' });
-  if (blink(t, 0.55)) text(ctx, 'DOKUN VE BAŞLA', W / 2, 160, { s: 3, c: '7', align: 'center', outline: '0', shadow: '0', crit: true });
-  text(ctx, '3 CAN · EN İYİ SKORUN SAYILIR · ' + CONFIG.MAX_ATTEMPTS + ' DENEME HAKKI', W / 2, 192, { c: '6', align: 'center', outline: '0' });
-  if (info) text(ctx, info, W / 2, 206, { c: 'r', align: 'center', outline: '0' });
+  text(ctx, CONFIG.STUDIO, W / 2, warn ? 6 : 14, { s: 2, c: '7', align: 'center', outline: '0', crit: true });
+  if (!warn) {
+    rect(ctx, W / 2 - 70, 32, 140, 1, '4');
+    blockText(ctx, CONFIG.TITLE_1, W / 2, 44, 5, TITLE_SC[0], 'center');
+    blockText(ctx, CONFIG.TITLE_2, W / 2, 90, 6, TITLE_SC[1], 'center');
+    // ÇAĞLA waits on the walkway, like the film's S03
+    drawPerson(ctx, 70, FLOOR + 1, { pose: 'idle', t, s: 2 });
+    const pw = textWidth('ÇAĞLA') + 8; rect(ctx, 70 - pw / 2 - 1, FLOOR - 66, pw + 2, 15, 'r'); rect(ctx, 70 - pw / 2, FLOOR - 65, pw, 13, '0'); text(ctx, 'ÇAĞLA', 70, FLOOR - 62, { c: '7', align: 'center' });
+    if (blink(t, 0.55)) text(ctx, 'DOKUN VE BAŞLA', W / 2, 160, { s: 3, c: '7', align: 'center', outline: '0', shadow: '0', crit: true });
+    text(ctx, '3 CAN · EN İYİ SKORUN SAYILIR · ' + CONFIG.MAX_ATTEMPTS + ' DENEME HAKKI', W / 2, 192, { c: '6', align: 'center', outline: '0' });
+    if (info) text(ctx, info, W / 2, 206, { c: 'r', align: 'center', outline: '0' });
+  } else {
+    blockText(ctx, CONFIG.TITLE_1, W / 2, 25, 3, TITLE_SC[0], 'center');
+    blockText(ctx, CONFIG.TITLE_2, W / 2, 49, 4, TITLE_SC[1], 'center');
+    rotateLockNote(ctx, t, 84);
+    if (blink(t, 0.55)) text(ctx, 'DOKUN VE BAŞLA', W / 2, 212, { s: 3, c: '7', align: 'center', outline: '0', shadow: '0', crit: true });
+    if (info) text(ctx, info, W / 2, 242, { c: 'r', align: 'center', outline: '0' });
+  }
   soundButton(ctx);
+}
+// friendly pixel note: phone turning, plus how to switch rotation lock off (text >= 14 px)
+function rotateLockNote(ctx, t, y) {
+  const x = 22, w = W - 44, h = 120;
+  rect(ctx, x - 2, y - 2, w + 4, h + 4, '0'); rect(ctx, x, y, w, h, '1'); frame(ctx, x + 1, y + 1, w - 2, h - 2, blink(t, 0.5) ? 'q' : 'r');
+  phoneTurnIcon(ctx, x + 26, y + 60, t);
+  const tx = x + 60, L = (s, yy, k) => text(ctx, s, tx, yy, { s: 2, c: k, crit: true });
+  L('TELEFONUN EKRAN DÖNÜŞ KİLİDİ', y + 8, '7');
+  L('AÇIKSA KAPAT!', y + 25, 'q');
+  rect(ctx, tx, y + 44, w - 72, 1, '3');
+  L('IPHONE: DENETİM MERKEZİ →', y + 50, 'r');
+  L('DÖNÜŞ KİLİDİ SİMGESİNE DOKUN', y + 66, '6');
+  L('ANDROID: HIZLI AYARLAR →', y + 86, 'r');
+  L("OTOMATİK DÖNDÜR'Ü AÇ", y + 102, '6');
+}
+// a little phone that tips from upright to sideways, with a turning arrow
+function phoneTurnIcon(ctx, cx, cy, t) {
+  const side = (t % 1.6) > 0.8, pw = side ? 34 : 20, ph = side ? 20 : 34, x = R(cx - pw / 2), y = R(cy - ph / 2);
+  rect(ctx, x - 1, y - 1, pw + 2, ph + 2, '0'); rect(ctx, x, y, pw, ph, '7'); rect(ctx, x + 2, y + 2, pw - 4, ph - 4, '9');
+  if (side) rect(ctx, x + pw - 2, y + ph / 2 - 2, 1, 4, '3'); else rect(ctx, x + pw / 2 - 2, y + ph - 2, 4, 1, '3');
+  // arrow arc above it
+  const ay = cy - 26;
+  for (let i = -8; i <= 8; i++) px(ctx, cx + i, ay + R((i * i) / 16), 'q');
+  rect(ctx, cx + 6, ay - 1, 4, 1, 'q'); rect(ctx, cx + 9, ay - 1, 1, 4, 'q');
+}
+// ↻ DÖNDÜR: shown only while the game is turned (portrait screen); big hit box
+function rotButton(ctx, x, y) {
+  const w = 72, h = 22;
+  rect(ctx, x - 1, y - 1, w + 2, h + 2, '0'); rect(ctx, x, y, w, h, UI.hot === 'rot' ? 'r' : '1'); frame(ctx, x + 1, y + 1, w - 2, h - 2, 'r');
+  text(ctx, '↻', x + 6, y + 4, { s: 2, c: UI.hot === 'rot' ? '0' : 'r' });
+  text(ctx, 'DÖNDÜR', x + 22, y + 8, { c: UI.hot === 'rot' ? '0' : '7' });
+  UI.hits.push({ id: 'rot', x: x - 6, y: y - 8, w: w + 12, h: h + 16 });
+}
+function drawRotHint(ctx) {
+  const lines = ['EKRAN DÖNÜŞÜ KİLİTLİYSE SORUN DEĞİL,', 'TELEFONU YAN TUT.', "YÖN YANLIŞSA ↻ DÖNDÜR'E DOKUN."];
+  const w = Math.max(...lines.map(l => textWidth(l))) + 14, x = 6, y = HUD_H + 4;
+  rect(ctx, x - 1, y - 1, w + 2, 40, '0'); rect(ctx, x, y, w, 38, '1'); frame(ctx, x + 1, y + 1, w - 2, 36, 'q');
+  lines.forEach((l, i) => text(ctx, l, x + 7, y + 5 + i * 11, { c: i === 2 ? 'r' : '7' }));
 }
 function soundButton(ctx) {
   const on = AUD.on;
@@ -3565,39 +3603,66 @@ const CAN = document.getElementById('game');
 const ctx = CAN.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 const NAMEIN = document.getElementById('namein');
-const ROT = document.getElementById('rotate');
 const Q = new URLSearchParams(location.search);
 const APP = {
   state: 'title', t: 0, G: null, rec: null, paused: false, sel: { hover: null, chosen: null, at: 0 },
   name: { name: '', focused: false, busy: false, failed: false, msg: '', saved: null },
   board: { top: [], mine: [], left: CONFIG.MAX_ATTEMPTS, loading: false },
-  touch: false, scale: 1, ox: 0, oy: 0, perf: { frames: 0, renderMs: 0, slow: false, skip: 0, stepsMax: 0 },
+  touch: false, scale: 1, ox: 0, oy: 0, cx: 0, cy: 0, rot: 0, rotDir: 90, clock: 0, hintAt: -99, perf: { frames: 0, renderMs: 0, slow: false, skip: 0, stepsMax: 0 },
 };
 try { APP.name.name = NET.LS.get('aoa_name', ''); } catch (e) {}
 
 // ---- layout: fit 480x270 into the window, crisp pixels, safe areas -----------------------------------------
+// Portrait screen (rotation lock on, or the phone held upright): the game is NOT paused. The canvas is turned
+// 90 degrees with CSS so it lies along the long side; whoever holds the phone sideways sees it upright.
+// ↻ DÖNDÜR flips between +90 and -90 (remembered). Name entry and the leaderboard stay upright for typing.
+try { APP.rotDir = NET.LS.get('aoa_rot', 90) === -90 ? -90 : 90; } catch (e) {}
+const portrait = () => window.innerHeight > window.innerWidth * 1.05;
+const rotatesIn = st => st !== 'name' && st !== 'board';
 function layout() {
-  // fit inside the safe area (notch / home bar), centre in the whole screen when possible
+  // fit inside the safe area (notch / home bar)
   const sa = document.getElementById('safe').getBoundingClientRect();
   const vw = sa.width || window.innerWidth, vh = sa.height || window.innerHeight;
-  const s = Math.min(vw / W, vh / H);
-  APP.scale = s; APP.ox = Math.floor(sa.left + (vw - W * s) / 2); APP.oy = Math.floor(sa.top + (vh - H * s) / 2);
-  CAN.style.width = Math.floor(W * s) + 'px'; CAN.style.height = Math.floor(H * s) + 'px';
+  const rot = portrait() && rotatesIn(APP.state) ? APP.rotDir : 0;
+  const lw = rot ? vh : vw, lh = rot ? vw : vh;            // room along the game's width / height
+  const s = Math.min(lw / W, lh / H);
+  APP.rot = rot; APP.scale = s;
+  APP.cx = sa.left + vw / 2; APP.cy = sa.top + vh / 2;      // centre of the game on screen
+  APP.ox = APP.cx - W * s / 2; APP.oy = APP.cy - H * s / 2;
+  CAN.style.width = W * s + 'px'; CAN.style.height = H * s + 'px';
   CAN.style.left = APP.ox + 'px'; CAN.style.top = APP.oy + 'px';
+  CAN.style.transform = rot ? 'rotate(' + rot + 'deg)' : 'none';
   placeNameInput();
+}
+// screen point <-> game point (works for 0, +90, -90)
+function toGamePt(x, y) {
+  const dx = x - APP.cx, dy = y - APP.cy;
+  let u = dx, v = dy;
+  if (APP.rot === 90) { u = dy; v = -dx; } else if (APP.rot === -90) { u = -dy; v = dx; }
+  return { gx: u / APP.scale + W / 2, gy: v / APP.scale + H / 2 };
+}
+function toScreenPt(gx, gy) {
+  const u = (gx - W / 2) * APP.scale, v = (gy - H / 2) * APP.scale;
+  let dx = u, dy = v;
+  if (APP.rot === 90) { dx = -v; dy = u; } else if (APP.rot === -90) { dx = v; dy = -u; }
+  return { x: APP.cx + dx, y: APP.cy + dy };
 }
 function placeNameInput() {
   const b = NAMEBOX, s = APP.scale;
   Object.assign(NAMEIN.style, { left: (APP.ox + b.x * s) + 'px', top: (APP.oy + b.y * s) + 'px', width: (b.w * s) + 'px', height: (b.h * s) + 'px', display: APP.state === 'name' ? 'block' : 'none' });
 }
+function flipRotation() {
+  APP.rotDir = -APP.rotDir; NET.LS.set('aoa_rot', APP.rotDir); layout(); sfx('click');
+}
 window.addEventListener('resize', layout);
 window.addEventListener('orientationchange', () => setTimeout(layout, 200));
-const portrait = () => window.innerHeight > window.innerWidth * 1.05;
+if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(layout, 50));
 
 // ---- input ---------------------------------------------------------------------------------------------------
 const KEYS = { left: false, right: false, jump: false };
 const PTRS = new Map();      // pointerId -> {gx, gy, fx, side}
-function toGame(e) { return { gx: (e.clientX - APP.ox) / APP.scale, gy: (e.clientY - APP.oy) / APP.scale, fx: e.clientX / window.innerWidth }; }
+// fx: share of the game's width (outside the canvas counts too): left 45 % = ◀ ▶, right 45 % = ZIPLA
+function toGame(e) { const g = toGamePt(e.clientX, e.clientY); g.fx = g.gx / W; return g; }
 function touchInput() {
   let inp = 0;
   for (const p of PTRS.values()) {
@@ -3624,6 +3689,7 @@ function onDown(e) {
   if (APP.state === 'play') {
     if (APP.paused) { APP.paused = false; return; }
     if (id === 'sound') { audioToggle(); PTRS.set(e.pointerId, Object.assign(g, { ui: true })); return; }
+    if (id === 'rot') { flipRotation(); PTRS.set(e.pointerId, Object.assign(g, { ui: true })); return; }
     PTRS.set(e.pointerId, g);
     return;
   }
@@ -3686,6 +3752,7 @@ function tryFullscreen() {
 // ---- actions ---------------------------------------------------------------------------------------------------
 function goto(state) {
   APP.state = state; APP.t = 0; UI.hot = null;
+  layout();                       // name / board are upright, the rest may be rotated
   document.body.classList.toggle('playing', state === 'play');
   placeNameInput();
   if (state === 'name') { NAMEIN.value = APP.name.name; APP.name.msg = ''; APP.name.failed = false; APP.name.busy = false; if (!APP.touch) setTimeout(() => NAMEIN.focus(), 50); }
@@ -3695,6 +3762,7 @@ function newRun() {
   APP.G = createGame(CONFIG.SEED); APP.rec = Recorder(); APP.sel = { hover: null, chosen: null, at: 0 };
   PARTS.length = 0; BANNERS.length = 0;
   addBanner('ÇAĞLA', 'EXCO KAPISINA ULAŞ →', 'r', 150);
+  APP.hintAt = APP.clock;         // the rotation hint looks at the screen 2 s after start
   APP.paused = false; PTRS.clear();
   goto('play');
 }
@@ -3702,6 +3770,7 @@ function uiAction(id) {
   sfx('click');
   const S = APP.state;
   if (id === 'sound') { audioToggle(); return; }
+  if (id === 'rot') { flipRotation(); return; }
   if (S === 'title' && (id === 'bg' || id === null)) { tryFullscreen(); audioUnlock(); newRun(); return; }
   if (S === 'select' && id && id.startsWith('char:') && !APP.sel.chosen) {
     APP.sel.chosen = id.slice(5); APP.sel.at = APP.t; sfx('select');
@@ -3785,9 +3854,9 @@ function simStep() {
 function tick(now) {
   requestAnimationFrame(tick);
   let dt = now - last; last = now; if (dt > 250) dt = 250;
-  APP.t += dt / 1000;
-  const pausedNow = APP.state === 'play' && (APP.paused || (APP.touch && portrait()));
-  ROT.style.display = APP.state === 'play' && portrait() ? 'flex' : 'none';
+  APP.t += dt / 1000; APP.clock += dt / 1000;
+  if (portrait() !== (APP.rot !== 0) && rotatesIn(APP.state)) layout();   // missed resize: keep the view right
+  const pausedNow = APP.state === 'play' && APP.paused;   // a portrait screen never pauses the game
   if (APP.state === 'play' && !pausedNow) {
     acc += dt; let n = 0;
     while (acc >= STEP_MS && n < 4) { simStep(); acc -= STEP_MS; n++; if (APP.state !== 'play') break; }
@@ -3816,16 +3885,18 @@ function render() {
   if (S === 'title') {
     const nm = APP.name.name ? NET.normName(APP.name.name) : '';
     const at = nm ? NET.localAttempts(nm) : [];
-    drawTitleScreen(ctx, t, at.length ? NET.displayName(APP.name.name) + ' · ' + at.length + '/' + CONFIG.MAX_ATTEMPTS + ' DENEME · EN İYİ ' + fmtNum(Math.max(...at.map(a => a.score))) : '');
+    drawTitleScreen(ctx, t, portrait(), at.length ? NET.displayName(APP.name.name) + ' · ' + at.length + '/' + CONFIG.MAX_ATTEMPTS + ' DENEME · EN İYİ ' + fmtNum(Math.max(...at.map(a => a.score))) : '');
   } else if (S === 'play') {
     renderGame(ctx, APP.G, { sound: AUD.on });
     UI.hits.push({ id: 'sound', x: 440, y: 0, w: 40, h: 34 });
+    if (APP.clock - APP.hintAt > 2 && APP.clock - APP.hintAt < 6 && APP.rot) drawRotHint(ctx);
     if (APP.touch || Q.get('touch')) drawControls(ctx, currentInput());
     if (APP.paused) drawPaused(ctx, t);
   } else if (S === 'select') drawSelectScreen(ctx, APP.G, t, APP.sel);
   else if (S === 'over') drawGameOverScreen(ctx, APP.G, t);
   else if (S === 'name') drawNameScreen(ctx, APP.G, t, APP.name);
   else if (S === 'board') drawBoardScreen(ctx, t, APP.board);
+  if (APP.rot) rotButton(ctx, S === 'title' ? 6 : 402, S === 'title' ? 6 : HUD_H + 4);
   if (Q.get('fps')) text(ctx, (1000 / Math.max(1, APP.perf.renderMs)).toFixed(0) + ' R/S ' + APP.perf.renderMs.toFixed(1) + 'MS', 4, H - 12, { c: 'h', outline: '0' });
 }
 
@@ -3855,6 +3926,7 @@ window.AOA = {
   replayCode() { return encodeReplay(APP.G, APP.rec); },
   textAudit() { window.TEXTLOG = []; render(); const l = window.TEXTLOG; window.TEXTLOG = null; return l; },
   hits() { return UI.hits.slice(); },
+  toScreen(gx, gy) { return toScreenPt(gx, gy); }, toGame(x, y) { return toGamePt(x, y); }, flipRotation, layout,
   setName(s) { APP.name.name = s; NAMEIN.value = s; },
 };
 
