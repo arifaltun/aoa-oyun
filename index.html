@@ -45,7 +45,7 @@ html, body {
 <form id="nameform" action="#" autocomplete="on"><input id="namein" name="name" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Ad Soyad"></form>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// ADAPTE OL! — build 2026-12-22 02:18 (17c6c507)
+// ADAPTE OL! — build 2026-12-22 02:54 (310923c8)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -1091,7 +1091,7 @@ function interact(G, J) {
           G.stats.stomps++;
           const pts = award(G, SCORE.STOMP * G.combo);
           p.vy = -(J ? PHYS.STOMP_V_HOLD : PHYS.STOMP_V); p.jumpHeld = !!J;
-          G.fx.push({ k: 'stomp', x: e.x + e.w / 2, y: e.y, pts, combo: G.combo });
+          G.fx.push({ k: 'stomp', x: e.x + e.w / 2, y: e.y, pts, combo: G.combo, kind: e.kind || 0, flea: !!e.flea });   // kind/flea: render words only
         } else hurt(G, e);
         break;
       }
@@ -1854,6 +1854,7 @@ const GLYPHS = {
   '₺': ['.#...', '.#.##', '.##..', '##.##', '.##..', '.#..#', '.###.'],
   '€': ['..###', '.#...', '####.', '.#...', '####.', '.#...', '..###'],
   '$': ['..#..', '.####', '#.#..', '.###.', '..#.#', '####.', '..#..'],
+  '£': ['..##.', '.#..#', '.#...', '###..', '.#...', '.#...', '#####'],
   '→': ['.....', '...#.', '....#', '#####', '....#', '...#.', '.....'],
   '←': ['.....', '.#...', '#....', '#####', '#....', '.#...', '.....'],
   '↑': ['..#..', '.###.', '#.#.#', '..#..', '..#..', '..#..', '..#..'],
@@ -1913,6 +1914,7 @@ function scaled(ctx, ax, ay, k, fn) {
   ctx.save(); ctx.translate(R(ax), R(ay)); ctx.scale(k, k); ctx.translate(-R(ax), -R(ay));
   const r = fn(ctx); ctx.restore(); return r;
 }
+var SKIN_BOX = null;      // v2.3: set while a skin draws its own words (the box they must fit in)
 function text(ctx, str, x, y, o = {}) {
   str = String(str);
   const s = o.s || 1, c = o.c || '7', tall = o.tall === undefined ? s === 1 : o.tall;
@@ -1921,7 +1923,11 @@ function text(ctx, str, x, y, o = {}) {
   x0 = R(x0); y = R(y);
   if (window.TEXTLOG && str.trim()) {
     const m = ctx.getTransform();
-    window.TEXTLOG.push({ str, h: (tall ? 8 : 7) * s * Math.abs(m.d || 1), x: x0 * m.a + m.e, y: y * m.d + m.f, w: w * m.a, crit: !!o.crit });
+    const e = { str, h: (tall ? 8 : 7) * s * Math.abs(m.d || 1), x: x0 * m.a + m.e, y: y * m.d + m.f, w: w * m.a, crit: !!o.crit };
+    // v2.3: o.box = [x, y, w, h] the container the word must fit in (tests check it: no cut / overflowing words)
+    if (!o.box && typeof SKIN_BOX !== 'undefined' && SKIN_BOX) o = Object.assign({}, o, { box: SKIN_BOX });
+    if (o.box) { e.box = [o.box[0] * m.a + m.e, o.box[1] * m.d + m.f, o.box[2] * m.a, o.box[3] * m.d]; e.top = (y - (tall ? 1 : 0) * s) * m.d + m.f; e.bot = (y + 7 * s) * m.d + m.f; }
+    window.TEXTLOG.push(e);
   }
   const pass = (k, dx, dy) => {
     let cx = x0;
@@ -2357,7 +2363,7 @@ function ductMouth(ctx, x, y, o = {}) {
 function block(ctx, x, y, kind = 'tbd', bump = 0) {
   const by = R(y - Math.sin(clamp(bump) * Math.PI) * 5);
   if (kind === 'tbd') spr(ctx, 'tbd', x, by);
-  else if (kind === 'used') spr(ctx, 'tbd', x, by, { remap: { q: '4', s: '5', k: '3', i: '2', 0: '0' } });
+  else if (kind === 'used') spr(ctx, 'boxblank', x, by, { remap: { q: '4', s: '5', k: '3', i: '2', 0: '0' } });
   else if (kind === 'coin') {
     rect(ctx, x, by, 16, 16, '0'); rect(ctx, x + 1, by + 1, 14, 14, '9'); rect(ctx, x + 1, by + 1, 14, 1, 'a'); rect(ctx, x + 1, by + 1, 1, 14, 'a');
     rect(ctx, x + 1, by + 14, 14, 1, '8'); spr(ctx, 'coin0', x + 4, by + 4);
@@ -2654,8 +2660,10 @@ function drawSkin(ctx, skin, x, y, w, h, o = {}) {
   if (o.squash) { ctx.drawImage(a, dx, R(y + h - dh * 0.35), dw, R(dh * 0.35)); return; }
   ctx.drawImage(a, dx, dy, dw, dh);
   let lab = SKIN_LABEL[skin]; if (typeof lab === 'function') lab = lab(o.e || { id: 0 });
-  if (lab && !o.noLabel) text(ctx, lab, R(x + w / 2), R(dy + dh * (SKIN_LABEL_Y[skin] || 0.3)), { c: SKIN_LABEL_C[skin] || '0', align: 'center' });
-  const post = typeof SKIN_POST !== 'undefined' && SKIN_POST[skin]; if (post) post(ctx, dx, dy, dw, dh, o);
+  if (lab && !o.noLabel) text(ctx, lab, R(x + w / 2), R(dy + dh * (SKIN_LABEL_Y[skin] || 0.3)), { c: SKIN_LABEL_C[skin] || '0', align: 'center', box: [dx, dy, dw, dh] });
+  const post = typeof SKIN_POST !== 'undefined' && SKIN_POST[skin];
+  if (post) { SKIN_BOX = [dx, dy, dw, dh]; post(ctx, dx, dy, dw, dh, o); SKIN_BOX = null; }   // words on a skin must fit the skin
+  if (!o.noTag && typeof drawSkinTag !== 'undefined') drawSkinTag(ctx, skin, x, y, w, dy);
 }
 
 ;
@@ -2828,7 +2836,10 @@ function mtext(ctx, str, x, y, o = {}) {
   const x0 = R(o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x); y = R(y);
   if (typeof window !== 'undefined' && window.TEXTLOG && str.trim()) {
     const m = ctx.getTransform();
-    window.TEXTLOG.push({ str, h: 5 * Math.abs(m.d || 1), x: x0 * m.a + m.e, y: y * m.d + m.f, w: w * m.a, crit: false, mini: true });
+    const e = { str, h: 5 * Math.abs(m.d || 1), x: x0 * m.a + m.e, y: y * m.d + m.f, w: w * m.a, crit: false, mini: true };
+    if (!o.box && SKIN_BOX) o = Object.assign({}, o, { box: SKIN_BOX });
+    if (o.box) { e.box = [o.box[0] * m.a + m.e, o.box[1] * m.d + m.f, o.box[2] * m.a, o.box[3] * m.d]; e.top = (y - (/[İÖÜĞ]/.test(upTR(str)) ? 2 : 0)) * m.d + m.f; e.bot = (y + (/[ÇŞ]/.test(upTR(str)) ? 6 : 5)) * m.d + m.f; }
+    window.TEXTLOG.push(e);
   }
   const pass = (k, ox, oy) => {
     ctx.fillStyle = PAL[k]; let cx = x0 + ox;
@@ -2938,7 +2949,7 @@ SKIN_POST.acilwalk = (ctx, x, y, w, h, o) => mtext(ctx, 'ACİL', x + 12, y + 4 +
 SKIN_POST.callbal = (ctx, x, y) => {
   mtext(ctx, "Bİ' CALL", x + 19, y + 4, { c: '9', align: 'center' }); mtext(ctx, 'YAPALIM', x + 19, y + 11, { c: '9', align: 'center' }); mtext(ctx, 'MI?', x + 19, y + 18, { c: '9', align: 'center' });
 };
-SKIN_POST.phone = (ctx, x, y, w, h, o) => { if ((ART_T >> 3) & 1) { text(ctx, '(', x - 4, y + 4, { c: 'r' }); text(ctx, ')', x + w + 1, y + 4, { c: 'r' }); } };
+SKIN_POST.phone = (ctx, x, y, w, h, o) => { if ((ART_T >> 3) & 1) { text(ctx, '(', x - 4, y + 4, { c: 'r', box: [x - 6, y, w + 12, h] }); text(ctx, ')', x + w + 1, y + 4, { c: 'r', box: [x - 6, y, w + 12, h] }); } };
 defArt('mirror', 11, 14, c => {               // makeup mirror
   disc(c, 5, 5, 5, '0'); disc(c, 5, 5, 4, 'C'); disc(c, 5, 5, 3, 'b'); px(c, 4, 3, '7'); px(c, 3, 4, '7'); px(c, 6, 3, '7');
   rect(c, 4, 10, 3, 4, '0'); rect(c, 5, 10, 1, 3, 'C');
@@ -3087,6 +3098,177 @@ function drawLabelBox(ctx, x, y, word, bump) {
 }
 
 if (typeof globalThis !== 'undefined') Object.assign(globalThis, { MINI, mtext, miniWidth, flag, FLAG_CODES, SKIN_POST, BELT_ICON, drawLabelBox, HELLOS });
+
+;
+// ---- src/art4.js ----
+'use strict';
+// ---------------------------------------------------------------------------
+// ART 4 (v2.3): words on every enemy and obstacle, a different conveyor and
+// barrier per character, the character's own "deliverable" (coin) icon and the
+// character's own score lines. ALL render-only: the sim never reads any of it,
+// points / hitboxes / positions / timing are the same for all 7.
+// ---------------------------------------------------------------------------
+Object.assign(MINI, {
+  'v': ['...', '...', '#.#', '#.#', '.#.'], 'a': ['...', '.##', '#.#', '#.#', '.##'],
+  '←': ['.....', '.#...', '#####', '.#...', '.....'], '→': ['.....', '...#.', '#####', '...#.', '.....'],
+});
+
+// a small dark sign with a word (mini font, 5 px caps); cx = centre, y = top. Returns its box.
+function plate(ctx, str, cx, y, o = {}) {
+  const w = miniWidth(str) + 6, h = 11, x = R(cx - w / 2);
+  rect(ctx, x, y, w, h, '0'); rect(ctx, x + 1, y + 1, w - 2, h - 2, o.bg || '1');
+  if (o.edge) rect(ctx, x + 1, y + h - 2, w - 2, 1, o.edge);
+  mtext(ctx, str, x + 3, y + 3, { c: o.c || '7', box: [x, y, w, h] });
+  return { x, y, w, h };
+}
+
+// ---- words over the enemies (the ones whose art carries no word of its own) -----------------------
+const SKIN_TAG = {
+  bot: ['BOT', 'e'], filefly: ['FINAL_v2', 'e'],
+  invfly: ['FATURA', 'b'],
+  phone: ['RİNG RİNG', 'r'],
+  badgeflea: ['YENİ', 'r'], invitefly: ['09:00 LONDRA', 'w'],
+  clock: ['GMT+3', 'b'], pstamp: ['VİZE', 'p'],
+  fonts: ['Aa', 'w'], splash: ['RGB', 'b'],
+  cable: ['KABLO', 'r'], tripod: ['TRİPOD', '6'], raincloud: ['YAĞMUR', 'b'],
+};
+function drawSkinTag(ctx, skin, x, y, w, dy) {
+  const t = SKIN_TAG[skin]; if (!t) return;
+  plate(ctx, t[0], x + w / 2, Math.min(dy, y) - 13, { c: t[1] });
+}
+
+// ---- redrawn skins (readability) ----------------------------------------------------------------------
+for (const f of [0, 1]) {
+  // ASLI: flying file, its name on a tag above (no more scrolling name)
+  defArt('filefly' + f, 15, 12, c => {
+    rect(c, 2, 0, 11, 12, '0'); rect(c, 3, 1, 9, 10, '7'); rect(c, 9, 1, 3, 3, '5'); px(c, 9, 3, '0'); px(c, 11, 1, '0');
+    for (let y = 5; y < 10; y += 2) rect(c, 4, y, 5, 1, '5');
+    if (f) { rect(c, 0, 2, 2, 3, '5'); rect(c, 13, 2, 2, 3, '5'); } else { rect(c, 0, 5, 2, 3, '5'); rect(c, 13, 5, 2, 3, '5'); }
+  });
+  // DAMLA: one-line "Bİ' CALL?" balloon
+  defArt('callbal' + f, 19, 10, c => {
+    rect(c, 0, 0, 19, 8, '0'); rect(c, 1, 1, 17, 6, '7'); rect(c, 1, 1, 17, 1, 'b');
+    rect(c, 3 + f, 8, 3, 1, '0'); px(c, 4 + f, 8, '7'); px(c, 4 + f, 9, '0');
+  });
+  // DİDEM: a meeting invite = envelope + small clock, wings
+  defArt('invitefly' + f, 16, 12, c => {
+    rect(c, 2, 2, 12, 9, '0'); rect(c, 3, 3, 10, 7, '7'); line(c, 3, 3, 7, 6, 't'); line(c, 12, 3, 8, 6, 't'); rect(c, 3, 9, 10, 1, 'w');
+    disc(c, 12, 3, 3, '0'); disc(c, 12, 3, 2, 'r'); px(c, 12, 2, '0'); px(c, 12, 3, '0'); px(c, 13, 3, '0');
+    if (f) { rect(c, 0, 3, 2, 3, 'w'); rect(c, 14, 6, 2, 3, 'w'); } else { rect(c, 0, 6, 2, 3, 'w'); rect(c, 14, 8, 2, 3, 'w'); }
+  });
+}
+delete SKIN_POST.filefly;
+SKIN_POST.callbal = (ctx, x, y, w, h, o) => mtext(ctx, "Bİ' CALL?", x + 19, y + 5, { c: '9', align: 'center', box: [x + 2, y + 2, 34, 12] });
+// DİDEM: thin-waisted Turkish tea glass on a saucer
+defArt('tea', 10, 13, c => {
+  rows(c, 0, 0, [
+    '.00000000.', '.07555570.', '..0nnnn0..', '..0jnnj0..', '...0jj0...', '...0nn0...', '..0jnnj0..', '..0jnnj0..', '..0nnnn0..', '...0000...',
+    '0000000000', '0666666660', '.00000000.',
+  ]);
+  px(c, 3, 2, 'p'); px(c, 3, 6, 'p');
+});
+// DAMLA: a big steaming mug (as large as the other collectibles)
+defArt('coffee', 12, 13, c => {
+  px(c, 3, 0, '5'); px(c, 4, 1, '5'); px(c, 3, 2, '5'); px(c, 6, 0, '5'); px(c, 7, 1, '5'); px(c, 6, 2, '5');
+  rect(c, 0, 4, 9, 9, '0'); rect(c, 1, 5, 7, 7, 'v'); rect(c, 1, 5, 7, 2, 'j'); rect(c, 1, 5, 7, 1, 'M'); rect(c, 1, 11, 7, 1, 'D');
+  rect(c, 9, 6, 3, 5, '0'); rect(c, 9, 7, 2, 3, 'v'); px(c, 9, 8, '0'); rows(c, 3, 8, ['7.7', '777', '.7.']);
+});
+
+// ---- moving platforms: a word under each ------------------------------------------------------------------
+const MOVER_TAG = { progress: ['%87 YÜKLENİYOR', 8, 'e'], safe: ['KASA', 8, 'r'], meetscreen: ['TOPLANTI', 15, 'b'], tray: ['ÇAY TEPSİSİ', 6, 'k'],
+  cart: ['BAGAJ', 10, 'q'], raft: ['SAL', 8, 'b'], dolly: ['DOLLY', 9, '6'] };
+function drawMoverTag(ctx, mover, x, y, w) { const t = MOVER_TAG[mover]; if (t) plate(ctx, t[0], x + w / 2, y + t[1] + 2, { c: t[2] }); }
+
+// ---- falling objects: a tag on the rope, above the object --------------------------------------------------
+const DROP_TAG = { finalbig: ['SON_SON2', 'e'], binder: ['BORDRO', 'r'], slidestack: ['SUNUM v9', 'q'], formbig: ['FORM', 'v'], bag: ['VALİZ', 'q'],
+  sandbag: ['KUM TORBASI', 'y'] };   // rev47 carries its word on the note itself
+function drawDropTag(ctx, skin, x, y, w) { const t = DROP_TAG[skin]; if (t) plate(ctx, t[0], x + w / 2, y - 13, { c: t[1] }); }
+
+// ---- conveyor belts: own shape + colour per character, a sign at the start of each run ---------------------
+// body / top / top highlight / roller / icon on the moving top
+const BELT_LOOK = {
+  databelt: { body: '8', top: '1', hi: 'e', roll: 'd', tag: 'VERİ', tc: 'e',
+    icon(c, x, y) { rect(c, x, y + 1, 1, 3, 'e'); rect(c, x + 2, y + 1, 2, 3, 'e'); px(c, x + 3, y + 2, '1'); } },
+  receipt: { body: '4', top: '6', hi: '7', roll: 'F', tag: 'FİŞ', tc: 'r',
+    icon(c, x, y) { rect(c, x, y, 4, 4, '7'); rect(c, x + 1, y + 1, 2, 1, '4'); rect(c, x + 1, y + 2, 2, 1, '5'); px(c, x, y + 3, '6'); px(c, x + 2, y + 3, '6'); } },
+  invitebelt: { body: 't', top: 'x', hi: 'w', roll: 'C', tag: 'DAVET', tc: 'w',
+    icon(c, x, y) { rect(c, x, y, 5, 4, '0'); rect(c, x + 1, y + 1, 3, 2, '7'); px(c, x + 2, y + 1, 't'); } },
+  calbelt: { body: 'i', top: 'j', hi: 'k', roll: 'k', tag: 'TAKVİM', tc: 'k',
+    icon(c, x, y) { rect(c, x, y, 5, 4, '0'); rect(c, x + 1, y + 1, 3, 2, '7'); rect(c, x + 1, y + 1, 3, 1, 'o'); } },
+  baggage: { body: 'I', top: '0', hi: '3', roll: '5', tag: 'BAGAJ BANDI', tc: 'q', slats: '3',
+    icon(c, x, y) { rect(c, x, y, 5, 4, '0'); rect(c, x + 1, y + 1, 3, 3, 'q'); px(c, x + 2, y, 'k'); } },
+  filmbelt: { body: '0', top: '0', hi: '7', roll: '4', tag: 'FİLM', tc: 'b',
+    icon(c, x, y) { rect(c, x, y + 1, 4, 3, 'a'); px(c, x + 1, y, '7'); px(c, x + 3, y, '7'); px(c, x + 1, y + 5 - 1, '7'); } },
+  cablebelt: { body: 'z', top: 'r', hi: 's', roll: '0', tag: 'KABLO BANDI', tc: 'r', stripes: '0',
+    icon(c, x, y) { rect(c, x, y + 1, 5, 1, '0'); rect(c, x + 1, y + 2, 3, 1, '0'); px(c, x + 4, y, '0'); } },
+};
+function drawBelt(ctx, x, y, dirL, frame, style, start) {
+  const L = BELT_LOOK[style] || BELT_LOOK.receipt;
+  rect(ctx, x, y, 16, 16, L.body); rect(ctx, x, y, 16, 6, L.top); rect(ctx, x, y, 16, 1, L.hi); rect(ctx, x, y + 6, 16, 1, '0');
+  const off = (frame >> 2) % 8;
+  if (L.stripes) for (let i = -8; i < 16; i += 4) { const sx = x + ((i - (dirL ? off : -off)) % 16 + 16) % 16; if (sx < x + 15) rect(ctx, sx, y + 1, 2, 5, L.stripes); }
+  if (L.slats) for (let i = 0; i < 16; i += 4) { const sx = x + ((i - (dirL ? off : -off)) % 16 + 16) % 16; rect(ctx, sx, y + 1, 1, 5, L.slats); }
+  for (let i = -8; i < 16; i += 8) { const sx = x + ((i - (dirL ? off : -off)) % 16 + 16) % 16; if (sx < x + 12) L.icon(ctx, sx, y + 1); }
+  // rollers: their own colour and spokes that turn
+  disc(ctx, x + 8, y + 11, 4, '0'); disc(ctx, x + 8, y + 11, 3, L.roll); px(ctx, x + 8, y + 11, '0');
+  const a = (dirL ? -1 : 1) * frame * 0.12; px(ctx, x + 8 + R(Math.cos(a) * 2), y + 11 + R(Math.sin(a) * 2), '0');
+  if (start) plate(ctx, L.tag + (dirL ? ' ←' : ' →'), x + 8 + R((miniWidth(L.tag + ' ←') + 6) / 2) - 8, y - 13, { c: L.tc });
+}
+
+// ---- barriers: a sign on every base (the shared clock icon is gone), own shapes ------------------------------
+Object.assign(BARRIER_STYLE, {
+  loading: { bar: 'e', alt: '1', base: 'c', sign: 'YÜKLENİYOR', segs: true },
+  turnstile: { bar: 'g', alt: 'f', base: 'f', sign: 'ÖDEME', arms: 'H' },
+  calgate: { bar: '7', alt: '6', base: 'o', mark: '31', cap: 'o' },
+  onbgate: { bar: 'k', alt: 'j', base: '3', knob: 'r', sign: 'ONBOARDING' },
+  tzgate: { bar: 'a', alt: '9', base: '8', sign: 'GATE 40', display: 'r' },
+  pencilgate: { bar: 'r', alt: 'q', base: 'j', tip: true, sign: 'FİKİR' },
+  lightstand: { bar: '4', alt: '3', base: '2', lamp: true, sign: 'IŞIK' },
+});
+
+// ---- the character's deliverable (coin): same size and place, own icon, spins + glints ------------------------
+const COIN_ART = {
+  chip: ['.5.55.5.', '00000000', '50eeeed5', '0ed00de0', '50d00dd5', '0edddde0', '00000000', '.5.55.5.'],
+  lira: ['..0000..', '.0rrrr0.', '0rq0rrq0', '0rq00qq0', '0r00qrq0', '0rq0rrq0', '.0qqqq0.', '..0000..'],
+  mailc: ['........', '00000000', '07s55s70', '07577570', '07577570', '07777770', '00000000', '........'],
+  sugar: ['00000000', '07777760', '07767760', '07777660', '07677760', '07777660', '06666650', '00000000'],
+  fxE: ['..0000..', '.0rrrr0.', '0rq00rq0', '0r0rrrq0', '0r000rq0', '0rq00rq0', '.0qqqq0.', '..0000..'],
+  fxD: ['..0000..', '.0r0rr0.', '0r000rq0', '0r0rrrq0', '0rr00rq0', '0r000rq0', '.0q0qq0.', '..0000..'],
+  fxP: ['..0000..', '.0rr0r0.', '0rr0rrq0', '0r000rq0', '0rr0rrq0', '0r000rq0', '.0qqqq0.', '..0000..'],
+  pencil: ['......00', '.....0v0', '....0r00', '...0rq0.', '..0rq0..', '.0lq0...', '00l0....', '000.....'],
+  frame: ['00000000', '07077070', '0aaaaaa0', '0abbbba0', '0abaaba0', '0aaaaaa0', '07077070', '00000000'],
+};
+const _coinC = {};
+function coinCanvas(key) {
+  if (_coinC[key]) return _coinC[key];
+  const c = mkCanvas(8, 8), x = c.getContext('2d');
+  COIN_ART[key].forEach((r, j) => { for (let i = 0; i < 8; i++) if (r[i] && r[i] !== '.') px(x, i, j, r[i]); });
+  return (_coinC[key] = c);
+}
+function coinKey(skin, t, ph) { return skin === 'fx' ? ['fxE', 'fxD', 'fxP'][(Math.floor(t * 0.7 + ph * 0.37) % 3 + 3) % 3] : skin; }
+// at 1x, centred on (x, y) like coin(); t in seconds
+function coinSkin(ctx, skin, x, y, t, ph = 0) {
+  if (!skin) return coin(ctx, x, y, t, ph);
+  const f = Math.floor(t * 8 + ph) & 3, w = [8, 6, 2, 6][f], im = coinCanvas(coinKey(skin, t, ph));
+  ctx.drawImage(im, R(x - w / 2), R(y - 4), w, 8);
+  if (f === 0 && (Math.floor(t * 4 + ph) % 3) === 0) { px(ctx, R(x - 3), R(y - 5), '7'); px(ctx, R(x - 4), R(y - 4), 's'); }
+}
+const COIN_SKIN = { 'ASLI': 'chip', 'ÇAĞLA': 'lira', 'DAMLA': 'mailc', 'DİDEM': 'sugar', 'NAZLI': 'fx', 'ÖMER': 'pencil', 'SİMTEN': 'frame' };
+const COIN_NAME = { chip: 'VERİ ÇİPİ', lira: '₺ SİKKE', mailc: 'MAİL', sugar: 'KESME ŞEKER', fx: 'DÖVİZ €/$/£', pencil: 'KALEM', frame: 'FİLM KARESİ' };
+
+// ---- the character's score lines (the points are the same for everyone; only the words change) ---------------
+const SAY = {
+  'ASLI':   { enemies: ['BOT KAPANDI', 'PROMPT ÇALIŞTI', 'BUG ÇÖZÜLDÜ'], items: ['ONAYLANDI', 'GİZLİ KALDI'], box: 'GİZLİ!' },
+  'ÇAĞLA':  { enemies: ['KDV MAHSUP', 'ZAM İPTAL', 'TAHSİL EDİLDİ'], items: ['ONAYLANDI', 'BÜTÇE YERİNDE'], box: 'BÜTÇE!' },
+  'DAMLA':  { enemies: ['ACİL DEĞİLMİŞ', 'MEŞGULE ATILDI', 'TOPLANTI İPTAL'], items: ['MAİL ONAYLANDI', 'KAFEİN'], box: 'ASAP!' },
+  'DİDEM':  { enemies: ['İZİN ONAY', 'KADROYA ALINDI', 'TOPLANTI BİTTİ'], items: ['TEŞEKKÜRLER', 'TAZE ÇAY'], box: 'KADRO!' },
+  'NAZLI':  { enemies: ['SAAT AYARLANDI', 'VİZE ÇIKTI', 'ÇEVRİLDİ'], items: ['YENİ ÜLKE', 'FERAHLADI'], box: 'VİZE!' },
+  'ÖMER':   { enemies: ['FONT SEÇİLDİ', 'RENK TAMAM', 'REVİZYON BİTTİ'], items: ['FİKİR', 'ESKİZ'], box: 'REV.!' },
+  'SİMTEN': { enemies: ['KABLO TOPLANDI', 'KURULDU', 'HAVA AÇTI'], items: ['KAYIT', 'ÇEKİM TAMAM'], box: 'SET!' },
+};
+const SAY_FLEA = 'PİRE KAÇTI';        // the "fleas" event (same for all; DİDEM's hopper is a flea too)
+
+if (typeof globalThis !== 'undefined') Object.assign(globalThis, { plate, SKIN_TAG, drawSkinTag, MOVER_TAG, drawMoverTag, DROP_TAG, drawDropTag, BELT_LOOK, drawBelt, COIN_ART, coinSkin, COIN_SKIN, COIN_NAME, SAY, SAY_FLEA });
 
 ;
 // ---- src/chars.js ----
@@ -3383,26 +3565,35 @@ function themeOf(G) { return THEMES[G.charName] || THEMES[CHAR_ORDER[0]]; }
 
 // ---- particles ------------------------------------------------------------------------------------
 const PARTS = [];
-function addFloat(x, y, str, k = 'r', life = 50, s = 1) { PARTS.push({ t: 'txt', x, y, vy: -0.6, str, k, life, max: life, s }); }
+// v2.3: score words rise for ~0.8 s and never sit on top of each other (a new one moves up above the others)
+function addFloat(x, y, str, k = 'r', life = 48, s = 1) {
+  const w = textWidth(str, s), h = 9 * s;
+  for (let guard = 0; guard < 12; guard++) {
+    const hit = PARTS.some(p => p.t === 'txt' && Math.abs(p.x - x) * 2 < (p.w + w) + 4 && Math.abs(p.y - y) < (p.h + h) / 2 + 1);
+    if (!hit) break; y -= h + 1;
+  }
+  PARTS.push({ t: 'txt', x, y, vy: -0.6, str, k, life, max: life, s, w, h });
+}
 function addBurst(x, y, cols, n = 8, spd = 2) { for (let i = 0; i < n; i++) { const a = i / n * 6.283; PARTS.push({ t: 'px', x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 1, k: cols[i % cols.length], life: 24, max: 24 }); } }
 const BANNERS = [];   // {text, sub, k, life}
 function addBanner(textStr, sub, k = 'r', life = 150) { BANNERS.length = 0; BANNERS.push({ text: textStr, sub, k, life, max: life }); }
 let SHAKE = 0, FLASH = 0;
 function onFx(G, fx) {
-  const fmt = n => '+' + fmtNum(n), th = themeOf(G);
+  const fmt = n => '+' + fmtNum(n), th = themeOf(G), say = SAY[G.charName] || SAY[CHAR_ORDER[0]];
   for (const e of fx) {
     switch (e.k) {
       case 'coin': addFloat(e.x, e.y - 4, fmt(e.pts), 'r', 34); addBurst(e.x, e.y + 6, ['r', 's'], 5, 1.2); break;
-      case 'coinpop': PARTS.push({ t: 'coin', x: e.x, y: e.y - 8, vy: -4, life: 26, max: 26 }); addFloat(e.x, e.y - 30, fmt(e.pts), 'r', 34); break;
-      case 'item': addFloat(e.x, e.y - 4, fmt(e.pts), 'e', 44); addBurst(e.x, e.y + 8, ['e', '7', 'r'], 8, 1.6); break;
-      case 'stomp': addFloat(e.x, e.y - 6, fmt(e.pts) + (e.combo > 1 ? ' ×' + e.combo : ''), e.combo > 1 ? 'q' : '7', 46); addBurst(e.x, e.y + 8, ['7', '5'], 6, 1.5); break;
-      case 'power': addFloat(e.x, e.y - 12, th.power.name, 'e', 90); addFloat(e.x, e.y + 2, fmt(e.pts), 'r', 60); addBurst(e.x, e.y + 8, ['e', 'r', '7', 'v'], 12, 2.2); break;
-      case 'life': addFloat(e.x, e.y - 12, '+1 LIFE', 'v', 90); addFloat(e.x, e.y + 2, fmt(e.pts), 'r', 60); addBurst(e.x, e.y + 8, ['v', 'o', '7'], 12, 2.2); break;
+      case 'coinpop': PARTS.push({ t: 'coin', skin: COIN_SKIN[G.charName], x: e.x, y: e.y - 8, vy: -4, life: 26, max: 26 }); addFloat(e.x, e.y - 30, fmt(e.pts) + ' ' + say.box, 'r'); break;
+      case 'sprout': addFloat(e.x, e.y - 30, say.box, 'r'); break;
+      case 'item': addFloat(e.x, e.y - 4, fmt(e.pts) + ' ' + say.items[e.slot || 0], 'e'); addBurst(e.x, e.y + 8, ['e', '7', 'r'], 8, 1.6); break;
+      case 'stomp': addFloat(e.x, e.y - 6, fmt(e.pts) + ' ' + (e.flea && G.charName !== 'DİDEM' ? SAY_FLEA : say.enemies[e.kind || 0]), e.combo > 1 ? 'q' : '7'); addBurst(e.x, e.y + 8, ['7', '5'], 6, 1.5); break;
+      case 'power': addFloat(e.x, e.y - 12, fmt(e.pts) + ' ' + th.power.name, 'e', 60); addBurst(e.x, e.y + 8, ['e', 'r', '7', 'v'], 12, 2.2); break;
+      case 'life': addFloat(e.x, e.y - 12, '+1 CAN', 'v', 60); addBurst(e.x, e.y + 8, ['v', 'o', '7'], 12, 2.2); break;
       case 'hurt': SHAKE = 8; FLASH = 6; break;
       case 'fall': SHAKE = 6; FLASH = 6; break;
       case 'shieldpop': addBurst(e.x, e.y + 20, ['e', 'b', '7'], 16, 2.6); addFloat(e.x, e.y - 12, th.power.name + '!', 'e', 60); break;
       case 'bosshit': SHAKE = 6; addBurst(e.x, e.y + 10, ['r', 'o', '7'], 12, 2.4); if (e.pts) addFloat(e.x, e.y - 14, '+' + fmtNum(e.pts), 'r', 60); break;
-      case 'bossdown': SHAKE = 12; addBurst(e.x, e.y + 20, ['r', 'o', '7', 'e', 'v'], 24, 3.2); addBanner(e.n ? 'BOSS 2 YENİLDİ!' : 'BOSS YENİLDİ!', '+' + fmtNum(e.pts), 'h', 170); break;
+      case 'bossdown': SHAKE = 12; addBurst(e.x, e.y + 20, ['r', 'o', '7', 'e', 'v'], 24, 3.2); addBanner(e.n ? 'BOSS 2 YENİLDİ!' : 'BOSS YENİLDİ!', '+' + fmtNum(e.pts) + ' ' + th.boss.title, 'h', 170); break;
       case 'boss': addBanner(e.n ? 'BOSS 2' : 'BOSS', th.boss.title, 'o', 170); break;
       case 'stage': if (e.stage > 1 && e.stage !== 4) addBanner('HIZLANIYOR!', 'MULTIPLIER ' + fmtMult(STAGES[e.stage - 1].mult), 'r', 110); break;
       case 'wallhit': SHAKE = 6; break;
@@ -3433,7 +3624,7 @@ function renderGame(ctx, G, opts = {}) {
   drawEntities(ctx, G, cam, th);
   drawPlayer(ctx, G, th);
   drawWater(ctx, G, cam);
-  drawParts(ctx);
+  drawParts(ctx, cam);
   drawUfo(ctx, G);
   drawNameTag(ctx, G);            // v2.2: always on top of the world (below the HUD)
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3459,7 +3650,6 @@ function drawPits(ctx, G, cam, th) {
 }
 function drawTiles(ctx, G, cam, th) {
   const w = G.world, c0 = Math.floor(cam / 16) - 1, c1 = Math.floor((cam + W) / 16) + 1, fl = th.floor;
-  const belt = BELT_STYLE[th.haz.belt] || ['1', '2', '5'];
   for (let c = c0; c <= c1; c++) {
     const col = w.cols[c]; if (!col) continue;
     for (let r = 0; r < PHYS.ROWS; r++) {
@@ -3472,13 +3662,9 @@ function drawTiles(ctx, G, cam, th) {
         case TILE.ONEWAY: rect(ctx, x, y, 16, 5, '0'); rect(ctx, x, y + 1, 16, 3, '5'); rect(ctx, x, y + 1, 16, 1, '7'); if ((c & 1) === 0) rect(ctx, x + 6, y + 5, 3, 6, '3'); break;
         case TILE.PILLAR: ctx.drawImage(pillarTile(th.pillar, col[r - 1] !== TILE.PILLAR), x, y); break;
         case TILE.SEAT: ctx.drawImage(seatTile(col[r - 1] !== TILE.SEAT), x, y); break;
-        case TILE.CONV_L: case TILE.CONV_R: {
-          rect(ctx, x, y, 16, 16, '1'); rect(ctx, x, y, 16, 6, belt[0]); rect(ctx, x, y, 16, 1, belt[1]);
-          const off = (G.frame >> 2) % 8, icon = BELT_ICON[th.haz.belt]; for (let i = -8; i < 16; i += 8) { const sx = x + ((i - (t === TILE.CONV_L ? off : -off)) % 16 + 16) % 16; if (icon) { if (sx < x + 12) icon(ctx, sx, y + 1); } else rect(ctx, sx, y + 2, 3, 3, belt[2]); }
-          disc(ctx, x + 8, y + 11, 3, '3'); px(ctx, x + 8, y + 11, '0');
-          if (col !== w.cols[c - 1] && getT(w, c - 1, r) !== t) text(ctx, '←', x + 8, y - 11, { c: belt[2], align: 'center', outline: '0' });
+        case TILE.CONV_L: case TILE.CONV_R:            // v2.3: own look per character + a sign at the start of each run
+          drawBelt(ctx, x, y, t === TILE.CONV_L, G.frame, th.haz.belt, getT(w, c - 1, r) !== t);
           break;
-        }
         case TILE.GATE: rect(ctx, x, y, 16, 16, '0'); for (let i = 0; i < 16; i += 4) rect(ctx, x + ((i + (G.frame >> 2)) % 16), y, 2, 16, 'o'); break;
         case TILE.BOX: case TILE.USED: {
           const bx = w.boxes[c + ',' + r];
@@ -3507,7 +3693,7 @@ function drawEntities(ctx, G, cam, th) {
   for (const e of G.ents) {
     if (e.gone || e.x > cam + W + 40 || e.x + (e.w || 0) < cam - 40) continue;
     switch (e.t) {
-      case 'coin': scaled(ctx, e.x + 6, e.y + 7, 2, c => coin(c, e.x + 6, e.y + 7, f / 60, e.id)); break;
+      case 'coin': scaled(ctx, e.x + 6, e.y + 7, 2, c => coinSkin(c, COIN_SKIN[G.charName], e.x + 6, e.y + 7, f / 60, e.id)); break;
       case 'item': { const bob = e.walk ? 0 : Math.round(softWave(f + e.id * 9, 80) * 2); drawSkin(ctx, th.items[e.slot || 0], e.x, e.y + bob, e.w, e.h, { e }); break; }
       case 'power': case 'life': {
         const bob = e.walk ? 0 : Math.round(softWave(f + e.id * 9, 60) * 3), k = e.t === 'life' ? 'v' : 'e';
@@ -3530,7 +3716,7 @@ function drawEntities(ctx, G, cam, th) {
         if (im) { const s = Math.max(1, Math.min(2, Math.floor(18 / Math.max(im.width, im.height)) || 1)); ctx.drawImage(im, R(e.x + e.w / 2 - im.width * s / 2), R(e.y + e.h / 2 - im.height * s / 2), im.width * s, im.height * s); }
         break;
       }
-      case 'mover': (MOVER_DRAW[th.haz.mover] || MOVER_DRAW.dolly)(ctx, R(e.x), R(e.y), e.w, f); break;
+      case 'mover': (MOVER_DRAW[th.haz.mover] || MOVER_DRAW.dolly)(ctx, R(e.x), R(e.y), e.w, f); drawMoverTag(ctx, th.haz.mover, R(e.x), R(e.y), e.w); break;
       case 'haz': drawHazard(ctx, G, e, th); break;
       case 'boss': drawBoss(ctx, G, e, th); break;
       case 'tent': {
@@ -3552,10 +3738,13 @@ function drawHazard(ctx, G, e, th) {
       rect(ctx, e.x, gy - 8 - hh, e.w, hh, '0'); for (let y = gy - 8 - hh; y < gy - 8; y += 6) rect(ctx, e.x + 1, y, e.w - 2, 3, st.bar), rect(ctx, e.x + 1, y + 3, e.w - 2, 3, st.alt);
       if (st.tip) { rect(ctx, e.x, gy - 14 - hh, e.w, 6, 'l'); rect(ctx, e.x + 2, gy - 17 - hh, 4, 3, '0'); }
       if (st.cap) { rect(ctx, e.x - 1, gy - 13 - hh, e.w + 2, 5, '0'); rect(ctx, e.x, gy - 12 - hh, e.w, 3, st.cap); }
+      if (st.segs) for (let yy = gy - 8 - hh + 5; yy < gy - 8; yy += 6) rect(ctx, e.x, yy, e.w, 1, '0');
+      if (st.arms) { const ay = gy - 8 - R(hh * 0.55); rect(ctx, e.x - 7, ay, e.w + 14, 3, '0'); rect(ctx, e.x - 6, ay + 1, e.w + 12, 1, st.arms); }
+      if (st.display) { rect(ctx, e.x - 4, gy - 16 - hh, e.w + 8, 8, '0'); for (let i = 0; i < 3; i++) px(ctx, e.x - 2 + i * 4 + ((f >> 4) & 1), gy - 12 - hh, st.display); }
       if (st.knob) px(ctx, e.x + e.w - 3, gy - 8 - R(hh / 2), st.knob), px(ctx, e.x + e.w - 3, gy - 7 - R(hh / 2), st.knob);
       if (st.lamp) { rect(ctx, e.x - 6, gy - 20 - hh, 20, 12, '0'); rect(ctx, e.x - 5, gy - 19 - hh, 18, 10, 'r'); rect(ctx, e.x - 5, gy - 19 - hh, 18, 3, 's'); }
     }
-    if (st.sign) { const sw = miniWidth(st.sign) + 6; rect(ctx, cx - sw / 2, gy - 10, sw, 10, '0'); rect(ctx, cx - sw / 2 + 1, gy - 9, sw - 2, 8, st.base); mtext(ctx, st.sign, cx, gy - 7, { c: '7', align: 'center' }); }
+    if (st.sign) { const sw = miniWidth(st.sign) + 6; rect(ctx, cx - sw / 2, gy - 10, sw, 10, '0'); rect(ctx, cx - sw / 2 + 1, gy - 9, sw - 2, 8, st.base); mtext(ctx, st.sign, cx, gy - 7, { c: '7', align: 'center', box: [cx - sw / 2, gy - 10, sw, 10] }); }
     else rect(ctx, e.x - 7, gy - 10, 22, 10, '0'), rect(ctx, e.x - 6, gy - 9, 20, 8, st.base);
     if (st.sign) { /* label already drawn */ }
     else if (st.mark) text(ctx, st.mark, cx, gy - 9, { c: st.bar, align: 'center' });
@@ -3568,7 +3757,7 @@ function drawHazard(ctx, G, e, th) {
     rect(ctx, x + e.w / 2 - 1, HUD_H, 2, Math.max(0, y - HUD_H), '4');
     drawSkin(ctx, th.haz.dropper, x, y, e.w, e.h, { noLabel: true });
     if (th.haz.dropper === 'bag') flag(ctx, 'FR', x + 9, y + 17);
-    if (th.haz.dropper === 'finalbig') mtext(ctx, 'SON2', x + e.w / 2 - 2, y + 12, { c: '0', align: 'center' });
+    drawDropTag(ctx, th.haz.dropper, x, y, e.w);
     if (e.state === 'idle' || e.state === 'shake') { const fy = e.floor; if ((f >> 3) & 1) for (let i = 0; i < e.w; i += 6) rect(ctx, x + i, fy - 2, 3, 2, 'o'); }
   }
 }
@@ -3638,11 +3827,15 @@ function drawWater(ctx, G, cam) {
     for (let i = 0; i < 6; i++) { const bx = a + ((i * 97 + G.frame * 0.4) % Math.max(1, b - a)), by = H - ((G.frame * 0.7 + i * 53) % (H - yy)); if (by > yy + 4) spr(ctx, 'bubble', bx, by); }
   }
 }
-function drawParts(ctx) {
+function drawParts(ctx, cam = 0) {
   for (const p of PARTS) {
-    if (p.t === 'txt') { if (p.life < 10 && (p.life & 1)) continue; text(ctx, p.str, R(p.x), R(p.y), { c: p.k, align: 'center', outline: '0', s: p.s }); }
+    if (p.t === 'txt') {
+      if (p.life < 8 && (p.life & 1)) continue;
+      const w = p.w || textWidth(p.str, p.s), x = clamp(R(p.x), cam + w / 2 + 3, cam + W - w / 2 - 3), y = Math.max(R(p.y), HUD_H + 3);   // never cut by the screen edge
+      text(ctx, p.str, x, y, { c: p.k, align: 'center', outline: '0', s: p.s, box: [cam, HUD_H, W, H - HUD_H] });
+    }
     else if (p.t === 'px') rect(ctx, p.x, p.y, 2, 2, p.k);
-    else if (p.t === 'coin') scaled(ctx, p.x, p.y, 2, c => coin(c, p.x, p.y, p.life / 20, 0));
+    else if (p.t === 'coin') scaled(ctx, p.x, p.y, 2, c => coinSkin(c, p.skin, p.x, p.y, p.life / 20, 0));
   }
 }
 function drawUfo(ctx, G) {
@@ -3674,7 +3867,7 @@ function drawHUD(ctx, G, opts) {
   const lab = (s, x) => text(ctx, s, x, 4, { c: '5' });
   const val = (s, x, k = 'r') => text(ctx, s, x, 15, { s: 2, c: k, crit: true });
   lab('SCORE', 6); val(fmtNum(G.score), 6);
-  lab('DELIVERABLES', 96); spr(ctx, 'coin0', 96, 15, { s: 2 }); val('×' + fmtNum(G.coins, 2), 114);
+  lab('DELIVERABLES', 96); scaled(ctx, 104, 23, 2, c => coinSkin(c, COIN_SKIN[G.charName], 104, 23, 0, 0)); val('×' + fmtNum(G.coins, 2), 114);
   lab('LIVES', 176);
   const n = Math.max(3, G.lives);
   for (let i = 0; i < n; i++) spr(ctx, 'heart', 176 + i * 17, 15, { s: 3, remap: i < G.lives ? null : { v: '3' } });
@@ -4127,6 +4320,68 @@ function drawNameScreen(ctx, G, t, st) {
   text(ctx, 'KLAVYEDE GİT / ENTER DA KAYDEDER', W / 2, 250, { c: '4', align: 'center', outline: '0' });
 }
 
+// ---- name entry, turned view (v2.3): the game's own keyboard, Turkish Q layout ---------------------------------
+// keys are 34 x 30 game px (>= 44 css px on an iPhone 13 / Pixel 7 held upright with the view turned)
+const NAME_KEYS = [
+  ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', 'Ğ', 'Ü'],
+  ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'Ş', 'İ'],
+  ['Z', 'X', 'C', 'V', 'B', 'N', 'M', 'Ö', 'Ç'],
+];
+const KEY_W = 34, KEY_H = 30, KEY_GAP = 3, KEY_Y0 = 78;
+function nameKeyLayout() {            // [{id, label, x, y, w, h}] in game px
+  const out = [];
+  NAME_KEYS.forEach((row, j) => {
+    const extra = j === 2 ? 70 + KEY_GAP : 0, rw = row.length * KEY_W + (row.length - 1) * KEY_GAP + extra;
+    let x = R(W / 2 - rw / 2); const y = KEY_Y0 + j * (KEY_H + KEY_GAP);
+    for (const k of row) { out.push({ id: 'key:' + k, label: k, x, y, w: KEY_W, h: KEY_H }); x += KEY_W + KEY_GAP; }
+    if (j === 2) out.push({ id: 'key:DEL', label: '← SİL', x, y, w: 70, h: KEY_H, k: 'q' });
+  });
+  const y = KEY_Y0 + 3 * (KEY_H + KEY_GAP);
+  out.push({ id: 'key:SPACE', label: 'BOŞLUK', x: 98, y, w: 180, h: KEY_H, k: '5' });
+  out.push({ id: 'save', label: 'KAYDET', x: 284, y, w: 120, h: KEY_H, k: 'h' });
+  return out;
+}
+function drawNameKeyboardScreen(ctx, G, t, st) {
+  drawBackdrop(ctx, 'select', 0); dim(ctx, 0.55);
+  rect(ctx, 0, 0, W, 74, '0');
+  text(ctx, 'ADIN SOYADIN', 12, 6, { s: 2, c: '7', crit: true });
+  text(ctx, 'SCORE ' + fmtNum(G.score), W - 12, 6, { s: 2, c: 'r', align: 'right', crit: true });
+  // the name, big
+  const bx = 10, by = 24, bw = W - 20, bh = 28;
+  panel(ctx, bx, by, bw, bh, 'r');
+  const shown = upTR(st.name || '');
+  const fit = textWidth(shown, 2) + 6 > bw - 20 ? 1 : 2;
+  if (shown) text(ctx, shown, bx + 10, by + (fit === 2 ? 7 : 10), { s: fit, c: '7', crit: true });
+  else text(ctx, 'AŞAĞIDAKİ TUŞLARLA YAZ', bx + 10, by + 7, { s: 2, c: '3' });
+  if (blink(t, 0.4)) rect(ctx, bx + 10 + textWidth(shown, fit) + 2, by + 6, 2, 16, 'r');
+  // one line under it: a message, or how the name will show
+  const norm = NET.normName(st.name), left = norm ? NET.attemptsLeft(norm) : CONFIG.MAX_ATTEMPTS, disp = NET.displayName(st.name);
+  if (st.msg) text(ctx, st.msg, W / 2, 59, { c: st.msgK || 'o', align: 'center', crit: true });
+  else text(ctx, disp ? 'TABLODA "' + disp + '" OLARAK GÖRÜNÜR · ' + (st.name || '').length + '/40' : 'SADECE AD SOYAD. E-POSTA YA DA SİCİL YOK.', W / 2, 59, { c: '6', align: 'center' });
+  // keys
+  const keys = nameKeyLayout(), flash = st.flashId && t - (st.flashAt || 0) < 0.12 ? st.flashId : null;
+  for (const k of keys) {
+    let label = k.label, kk = k.k || '6', id = k.id;
+    if (id === 'save') {
+      if (st.busy) label = 'KAYDEDİLİYOR';
+      else if (st.failed) { id = 'retry'; label = 'TEKRAR GÖNDER'; kk = 'r'; }
+      else if (norm && left <= 0) { id = 'toboard'; label = 'TABLOYA GEÇ'; kk = '5'; }
+      else if (norm.length < 3) kk = '3';
+    }
+    const on = UI.hot === id || flash === id;
+    rect(ctx, k.x - 1, k.y - 1, k.w + 2, k.h + 2, '0');
+    rect(ctx, k.x, k.y + (on ? 2 : 0), k.w, k.h - (on ? 2 : 0), on ? 'r' : '2');
+    if (!on) { rect(ctx, k.x, k.y + k.h - 3, k.w, 3, '1'); rect(ctx, k.x, k.y, k.w, 1, '3'); }
+    const s = textWidth(label, 2) <= k.w - 8 ? 2 : 1;
+    text(ctx, label, k.x + k.w / 2, k.y + (on ? 2 : 0) + (s === 2 ? 7 : 10), { s, c: on ? '0' : kk, align: 'center', crit: true });
+    UI.hits.push({ id, x: k.x - 1, y: k.y - 1, w: k.w + 2, h: k.h + 2 });
+  }
+  const prev = norm ? NET.localAttempts(norm) : [];
+  const info = norm ? (left > 0 ? 'BU KAYIT ' + (prev.length + 1) + '. DENEMEN · KALAN HAK: ' + left : CONFIG.MAX_ATTEMPTS + ' DENEME HAKKIN DOLDU') : 'KİŞİ BAŞI ' + CONFIG.MAX_ATTEMPTS + ' DENEME, EN İYİ SKOR SAYILIR';
+  text(ctx, info, 300, 252, { c: left > 0 ? 'e' : 'o', align: 'center', outline: '0' });
+  if (st.failed) uiButton(ctx, 'toboard', 'DEVAM', 440, 240, { k: '5', s: 1 });
+}
+
 // ---- leaderboard ------------------------------------------------------------------------------------------
 function drawBoardScreen(ctx, t, st) {
   drawBackdrop(ctx, 'title', R(t * 10)); dim(ctx, 0.7);
@@ -4166,7 +4421,7 @@ function drawPaused(ctx, t) {
 }
 
 // ---- touch controls: drawn by main.js on the #pad overlay (see drawPad there) -----------------------------
-if (typeof globalThis !== 'undefined') Object.assign(globalThis, { UI, uiButton, drawTitleScreen, drawSelectScreen, drawGameOverScreen, drawNameScreen, drawBoardScreen, drawPaused, rotButton, drawRotHint, selCards, NAMEBOX, NAME_BAND, drawPortrait });
+if (typeof globalThis !== 'undefined') Object.assign(globalThis, { UI, uiButton, drawTitleScreen, drawSelectScreen, drawGameOverScreen, drawNameScreen, drawNameKeyboardScreen, nameKeyLayout, drawBoardScreen, drawPaused, rotButton, drawRotHint, selCards, NAMEBOX, NAME_BAND, drawPortrait });
 
 ;
 // ---- src/main.js ----
@@ -4199,16 +4454,18 @@ document.title = CONFIG.GAME_TITLE;
 // ---- layout ------------------------------------------------------------------------------------------------------
 // Portrait screen (rotation lock on, or the phone held upright): the game is NOT paused. The canvas is turned
 // 90 degrees with CSS so it lies along the long side. ↻ DÖNDÜR flips +90 / -90 (remembered).
-// Name entry and the leaderboard stay upright for typing.
+// v2.3: EVERY screen turns with the game (name entry and the leaderboard too), so the view never changes on its
+// own. While turned, the name is typed on the game's own keyboard (drawn in the game's orientation); the phone's
+// keyboard is never opened. Held truly sideways (no turn): the phone's keyboard, as before.
 try { APP.rotDir = NET.LS.get('aoa_rot', 90) === -90 ? -90 : 90; } catch (e) {}
 const portrait = () => window.innerHeight > window.innerWidth * 1.05;
-const rotatesIn = st => st !== 'name' && st !== 'board';
+const rotatesIn = st => true;
 function viewBox() {
   // the box the game may use: the safe area; on the name screen with the keyboard open, the visual viewport
   const sa = document.getElementById('safe').getBoundingClientRect();
   let x = sa.left, y = sa.top, w = sa.width || window.innerWidth, h = sa.height || window.innerHeight;
   const vv = window.visualViewport;
-  if (APP.state === 'name') {
+  if (APP.state === 'name' && !portrait()) {     // the phone's keyboard only exists in the unturned view
     const vh = vv ? vv.height : window.innerHeight, vy = vv ? vv.offsetTop : 0;
     const kb = APP.kbSim || Math.max(0, window.innerHeight - vh - vy);
     APP.kb = kb > 80 ? kb : 0;
@@ -4280,8 +4537,19 @@ function toScreenPt(gx, gy) {
   return { x: APP.cx + dx, y: APP.cy + dy };
 }
 function placeNameInput() {
-  const b = NAMEBOX, s = APP.scale;
-  Object.assign(NAMEIN.style, { left: (APP.ox + b.x * s) + 'px', top: (APP.oy + b.y * s) + 'px', width: (b.w * s) + 'px', height: (b.h * s) + 'px', display: APP.state === 'name' ? 'block' : 'none' });
+  const b = NAMEBOX, s = APP.scale, on = APP.state === 'name' && !APP.rot;
+  if (!on && document.activeElement === NAMEIN) NAMEIN.blur();     // turned view: never keep the phone's keyboard open
+  if (on && NAMEIN.value !== APP.name.name) NAMEIN.value = APP.name.name;   // the typed name survives a turn
+  Object.assign(NAMEIN.style, { left: (APP.ox + b.x * s) + 'px', top: (APP.oy + b.y * s) + 'px', width: (b.w * s) + 'px', height: (b.h * s) + 'px', display: on ? 'block' : 'none' });
+}
+// the game's own keyboard (turned view): one key press
+const NAME_OK = /[A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛû' \-]/;
+function nameKey(k) {
+  const st = APP.name; st.msg = '';
+  if (k === 'DEL') st.name = st.name.slice(0, -1);
+  else if (k === 'SPACE') { if (st.name && !st.name.endsWith(' ') && st.name.length < 40) st.name += ' '; }
+  else if (NAME_OK.test(k) && st.name.length < 40) st.name += k;
+  NAMEIN.value = st.name;
 }
 function flipRotation() { APP.rotDir = -APP.rotDir; NET.LS.set('aoa_rot', APP.rotDir); layout(); sfx('click'); }
 window.addEventListener('resize', layout);
@@ -4350,6 +4618,12 @@ window.addEventListener('keydown', e => {
   const k = KMAP[e.code];
   if (k) { KEYS[k] = true; e.preventDefault(); }
   if (APP.state === 'play' && APP.paused) { APP.paused = false; return; }
+  if (APP.state === 'name' && APP.rot) {            // turned view on a computer: the real keyboard types into the game's box
+    if (e.key === 'Backspace') { nameKey('DEL'); e.preventDefault(); return; }
+    if (e.key === 'Enter') { uiAction('save'); return; }
+    if (e.key === ' ') { nameKey('SPACE'); e.preventDefault(); return; }
+    if (e.key.length === 1 && NAME_OK.test(e.key)) { nameKey(upTR(e.key)); return; }
+  }
   if (e.code === 'KeyM') audioToggle();
   if (e.code === 'Enter' || (e.code === 'Space' && APP.state !== 'play')) {
     if (APP.state === 'title') uiAction('bg');
@@ -4388,7 +4662,7 @@ function tryFullscreen() {
 function goto(state) {
   APP.state = state; APP.t = 0; UI.hot = null;
   document.body.classList.toggle('playing', state === 'play');
-  if (state === 'name') { NAMEIN.value = APP.name.name; APP.name.msg = ''; APP.name.failed = false; APP.name.busy = false; if (!APP.touch) setTimeout(() => NAMEIN.focus(), 50); }
+  if (state === 'name') { NAMEIN.value = APP.name.name; APP.name.msg = ''; APP.name.failed = false; APP.name.busy = false; APP.name.flashId = null; if (!APP.touch && !portrait()) setTimeout(() => NAMEIN.focus(), 50); }
   else { NAMEIN.blur(); APP.kbSim = 0; }
   if (state === 'select') APP.sel = { hover: null, chosen: null, at: 0 };
   layout();
@@ -4414,7 +4688,8 @@ function uiAction(id) {
   }
   if (S === 'over' && id === 'continue') { goto('name'); return; }
   if (S === 'name') {
-    if (id === 'namebox') { NAMEIN.focus(); return; }
+    if (id === 'namebox') { if (!APP.rot) NAMEIN.focus(); return; }
+    if (id && id.startsWith('key:')) { nameKey(id.slice(4)); APP.name.flashId = id; APP.name.flashAt = APP.t; return; }
     if (id === 'save') return saveScore();
     if (id === 'retry') return sendScore(APP.name.saved);
     if (id === 'toboard') return openBoard();
@@ -4526,9 +4801,9 @@ function render(o = {}) {
     if (APP.paused) drawPaused(ctx, t);
   } else if (S === 'select') drawSelectScreen(ctx, t, APP.sel);
   else if (S === 'over') drawGameOverScreen(ctx, APP.G, t);
-  else if (S === 'name') drawNameScreen(ctx, APP.G, t, APP.name);
+  else if (S === 'name') { if (APP.rot) drawNameKeyboardScreen(ctx, APP.G, t, APP.name); else drawNameScreen(ctx, APP.G, t, APP.name); }
   else if (S === 'board') drawBoardScreen(ctx, t, APP.board);
-  if (APP.rot) rotButton(ctx, S === 'title' ? 6 : 360, S === 'title' ? 6 : HUD_H + 4);
+  if (APP.rot) { const low = S === 'name' || S === 'board'; rotButton(ctx, S === 'title' || low ? 6 : 360, S === 'title' ? 6 : low ? 244 : HUD_H + 4); }
   drawPad(o.noPad ? -1 : (S === 'play' && (APP.touch || Q.get('touch'))) ? currentInput() : -1);
   if (Q.get('fps')) text(ctx, (1000 / Math.max(1, APP.perf.renderMs)).toFixed(0) + ' R/S ' + APP.perf.renderMs.toFixed(1) + 'MS', 4, H - 12, { c: 'h', outline: '0' });
 }
@@ -4576,7 +4851,7 @@ window.AOA = {
   textAudit() { window.TEXTLOG = []; render(); const l = window.TEXTLOG; window.TEXTLOG = null; return l; },
   hits() { return UI.hits.slice(); }, pad() { return Object.assign({}, APP.pad); },
   toScreen(gx, gy) { return toScreenPt(gx, gy); }, toGame(x, y) { return toGamePt(x, y); }, flipRotation,
-  setName(s) { APP.name.name = s; NAMEIN.value = s; },
+  setName(s) { APP.name.name = s; NAMEIN.value = s; }, nameKey,
   padToScreen(px, py) {                                     // pad pixel -> screen point (tests: touch at a button)
     const u = (px - APP.pad.w / 2) * APP.scale, v = (py - APP.pad.h / 2) * APP.scale;
     let dx = u, dy = v;
