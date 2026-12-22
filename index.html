@@ -45,7 +45,7 @@ html, body {
 <form id="nameform" action="#" autocomplete="on"><input id="namein" name="name" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Ad Soyad"></form>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// ADAPTE OL! — build 2026-12-22 14:56 (847cb239)
+// ADAPTE OL! — build 2026-12-22 15:55 (880c6bd2)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -66,6 +66,8 @@ var CONFIG = {
   // The real score table opens at this moment (Friday, Turkish time). Before it every save goes to "test_scores";
   // the server switches by itself, and attempts made before it do not count afterwards.
   LIVE_FROM: '2026-12-25T09:00:00+03:00',
+  // The contest closes here: later runs are not saved. A run saved before it may still arrive for 15 minutes (server).
+  LIVE_UNTIL: '2026-12-25T18:00:00+03:00',
   MAX_ATTEMPTS: 3,          // per person (normalised full name), best score counts
   LEADERBOARD_SIZE: 10,
   STUDIO: 'WPP PRODUCTION',
@@ -4124,6 +4126,10 @@ const NET = (() => {
     const all = LS.get('aoa_attempts', {}); (all[rec.nameNorm] = all[rec.nameNorm] || []).push({ score: rec.score, char: rec.char, ts: rec.ts, sent: false, attempt: rec.attempt });
     LS.set('aoa_attempts', all);
   }
+  function dropLocalAttempt(rec) {   // the server did not count it (contest closed)
+    const all = LS.get('aoa_attempts', {}); all[rec.nameNorm] = (all[rec.nameNorm] || []).filter(a => a.ts !== rec.ts); LS.set('aoa_attempts', all);
+  }
+  const closed = () => Date.now() >= Date.parse(CONFIG.LIVE_UNTIL);
   function markSent(rec) {
     const all = LS.get('aoa_attempts', {}); const l = all[rec.nameNorm] || [];
     for (const a of l) if (a.ts === rec.ts) a.sent = true; LS.set('aoa_attempts', all);
@@ -4165,7 +4171,7 @@ const NET = (() => {
       return res;
     } catch (e) { return { ok: false, error: 'network', retry: true, detail: String(e && e.message || e) }; }
   }
-  function done(rec, res) { setQueue(queue().filter(x => x.ts !== rec.ts)); if (res && res.ok) markSent(rec); }
+  function done(rec, res) { setQueue(queue().filter(x => x.ts !== rec.ts)); if (res && res.ok) markSent(rec); else if (res && res.error === 'closed') dropLocalAttempt(rec); }
   // onTry(n, max) is told before every try (the screen shows "tekrar deneniyor 2/4")
   async function submit(rec, onTry) {
     const q = queue(); if (!q.some(x => x.ts === rec.ts)) { q.push(rec); setQueue(q); }
@@ -4189,7 +4195,7 @@ const NET = (() => {
     return flushing;
   }
   if (typeof window !== 'undefined') window.addEventListener('online', () => { flush(); });
-  return { normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS, RETRY_DELAYS, T };
+  return { closed, normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS, RETRY_DELAYS, T };
 })();
 
 ;
@@ -4224,13 +4230,15 @@ function titleRunners(ctx, t, y, size, gap) {
 }
 function drawTitleScreen(ctx, t, warn, info) {
   drawBackdrop(ctx, 'title', R(t * 20));
+  const over = NET.closed(), END = 'YARIŞMA BİTTİ · YENİ SKORLAR SAYILMIYOR';
+  if (over && warn && !info) info = END;
   if (!warn) {
     text(ctx, CONFIG.STUDIO, W / 2, 12, { c: '6', align: 'center', outline: '0' });
     blockText(ctx, CONFIG.GAME_TITLE, W / 2, 28, 6, TITLE_SC[1], 'center');
     rect(ctx, 60, 150, 360, 2, '0');
     titleRunners(ctx, t, 151, 64, 56);
     if (blink(t, 0.55)) text(ctx, 'DOKUN VE BAŞLA', W / 2, 166, { s: 3, c: '7', align: 'center', outline: '0', shadow: '0', crit: true });
-    text(ctx, '3 CAN · EN İYİ SKORUN SAYILIR · ' + CONFIG.MAX_ATTEMPTS + ' DENEME HAKKI', W / 2, 198, { c: '6', align: 'center', outline: '0' });
+    text(ctx, over ? END : '3 CAN · EN İYİ SKORUN SAYILIR · ' + CONFIG.MAX_ATTEMPTS + ' DENEME HAKKI', W / 2, 198, { c: over ? 'r' : '6', align: 'center', outline: '0' });
     if (info) text(ctx, info, W / 2, 214, { c: 'r', align: 'center', outline: '0' });
   } else {
     text(ctx, CONFIG.STUDIO, W / 2, 6, { c: '6', align: 'center', outline: '0' });
@@ -4778,6 +4786,7 @@ function sendScore(rec) {
     st.busy = false; st.msg = '';
     if (res && res.ok) { APP.board.top = res.top || []; openBoard(res); }
     else if (res && res.error === 'limit') { openBoard(res); APP.board.note = 'SUNUCU: ' + CONFIG.MAX_ATTEMPTS + ' HAK DOLMUŞ'; APP.board.noteK = 'o'; }
+    else if (res && res.error === 'closed') { openBoard(res); APP.board.note = 'YARIŞMA BİTTİ, BU SKOR SAYILMADI'; APP.board.noteK = 'o'; }
     // v2.4: still no answer after 3 retries: the attempt waits on the phone and goes out by itself later
     else if (res && res.error === 'queued') { openBoard({ queued: true }); APP.board.note = 'SKORUN TELEFONDA SAKLANDI, BİRAZDAN TEKRAR GÖNDERİLECEK'; APP.board.noteK = 'q'; }
     else if (res && res.error) { openBoard(res); APP.board.note = 'SKOR KABUL EDİLMEDİ'; APP.board.noteK = 'o'; }
@@ -4789,6 +4798,7 @@ function mergeServer(r) {
   if (r.top) B.top = r.top;
   if (r.mine && r.mine.length > B.mine.length) B.mine = r.mine;
   if (typeof r.left === 'number') B.left = Math.min(B.left, r.left);
+  if (r.closed && !NET.queue().length && (!B.note || /^(SKORUN TELEFONDA|GÖNDERİLMEYİ BEKLEYEN)/.test(B.note))) { B.note = 'YARIŞMA BİTTİ'; B.noteK = 'r'; }
 }
 function openBoard(res) {
   const norm = NET.normName(APP.name.name);
