@@ -45,7 +45,7 @@ html, body {
 <form id="nameform" action="#" autocomplete="on"><input id="namein" name="name" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Ad Soyad"></form>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// ADAPTE OL! — build 2026-12-22 02:54 (310923c8)
+// ADAPTE OL! — build 2026-12-22 10:05 (c703e8a9)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -54,7 +54,7 @@ html, body {
 // share meta tags (tools/build.py writes them into dist/index.html) read it.
 // ---------------------------------------------------------------------------
 var CONFIG = {
-  VERSION: '2.0.0',
+  VERSION: '2.4.0',
   GAME_TITLE: 'ADAPTE OL!',
   SHARE_DESC: 'Piksel platform oyunu: karakterini seç, koş, zıpla, en yüksek skoru yap. Aynı parkur, 7 farklı dünya.',
   // Level seed: the same for everybody and for every character.
@@ -241,7 +241,9 @@ var ENEMY_DEFS = [
 ];
 
 // plausibility bound used by the Apps Script and tools (points per second + base)
-var PLAUSIBLE = { PER_SEC: 900, BASE: 8000 };
+// Server sanity bound (docs/apps-script.gs gets it from here at build time): score <= BASE + PER_SEC × seconds.
+// v2.4: ~3× the best the expert bot reaches by every second (6 runs + a god-mode run); tools/playtest.js checks it.
+var PLAUSIBLE = { PER_SEC: 950, BASE: 8000 };
 
 if (typeof globalThis !== 'undefined') Object.assign(globalThis, { PHYS, SCORE, STAGES, HARD_GAP_CAP, OPENING, WALL, wallSpeedAt, enemyRampAt, BOSS, EVENTS, POWER, ENEMY_DEFS, PLAUSIBLE });
 
@@ -271,7 +273,7 @@ var THEMES = {
     boss: { skin: 'robot', title: 'ENDİŞELİ DEV ROBOT', proj: 'prompt' },
   },
   'ÇAĞLA': {
-    key: 'cagla', bg: 'finance', pit: 'debt', floor: 'slate', pillar: 'cabinet',
+    key: 'cagla', bg: 'finance', pit: 'paperpile', floor: 'slate', pillar: 'cabinet',
     box: 'BÜTÇE',
     enemies: ['kdv', 'zam', 'invfly'],
     haz: { mover: 'safe', dropper: 'binder', belt: 'receipt', barrier: 'turnstile' },
@@ -302,7 +304,7 @@ var THEMES = {
   },
   'NAZLI': {
     key: 'nazli', bg: 'airport', pit: 'plain', floor: 'airport', pillar: 'suitcase',
-    box: 'VİZE',
+    box: 'PASAPORT',
     enemies: ['clock', 'pstamp', 'langb'],
     haz: { mover: 'cart', dropper: 'bag', belt: 'baggage', barrier: 'tzgate' },
     items: ['flagtag', 'redbottle'],
@@ -1839,7 +1841,7 @@ const GLYPHS = {
   ')': ['#..', '.#.', '..#', '..#', '..#', '.#.', '#..'],
   '+': ['.....', '..#..', '..#..', '#####', '..#..', '..#..', '.....'],
   '=': ['....', '....', '####', '....', '####', '....', '....'],
-  '%': ['##..#', '##..#', '...#.', '..#..', '.#...', '#..##', '#..##'],
+  '%': ['##...', '##..#', '...#.', '..#..', '.#...', '#..##', '...##'],   // v2.4: dots stand apart from the stroke (no 'Z')
   '&': ['.##..', '#..#.', '#.#..', '.#...', '#.#.#', '#..#.', '.##.#'],
   '#': ['.#.#.', '#####', '.#.#.', '.#.#.', '#####', '.#.#.', '.....'],
   '<': ['...#', '..#.', '.#..', '#...', '.#..', '..#.', '...#'],
@@ -2538,9 +2540,13 @@ for (const f of [0, 1]) {
     line(c, 5, 9, 1 + f, 14, '0'); line(c, 6, 9, 10 - f, 14, '0'); line(c, 6, 9, 6, 14, '0');
     eyes(c, 4, 3, '0', 3);
   });
-  defArt('cable' + f, 14, 6, c => {
-    for (let x = 0; x < 11; x++) rect(c, x, 2 + ((x + f * 2) % 4 < 2 ? 0 : 2), 1, 2, '0');
-    rect(c, 10, 1, 4, 4, '0'); rect(c, 11, 2, 2, 2, 'q'); px(c, 13, 0, 'r'); px(c, 13, 5, 'r');
+  defArt('cable' + f, 16, 11, c => {         // v2.4: thick orange set cable crawling in waves (black bands); a plug with a face at its head
+    const ys = [];
+    for (let x = 6; x < 16; x++) ys.push(6 + Math.round(Math.sin((x - 6) * 0.62 + f * 1.9)) - (x === 15 ? 1 : 0));
+    ys.forEach((y0, i) => { const lo = Math.min(y0, ys[i - 1] ?? y0, ys[i + 1] ?? y0), hi = Math.max(y0, ys[i - 1] ?? y0, ys[i + 1] ?? y0); rect(c, 6 + i, lo - 1, 1, hi - lo + 5, '0'); });
+    ys.forEach((y0, i) => { const x = 6 + i; if ((x + f * 2) % 4 === 0) return; rect(c, x, y0, 1, 3, 'q'); px(c, x, y0, 'r'); px(c, x, y0 + 2, 'k'); });
+    rect(c, 0, 2, 7, 9, '0'); rect(c, 1, 3, 5, 7, '4'); rect(c, 1, 3, 5, 1, '5'); rect(c, 1, 9, 5, 1, '3');
+    rect(c, 1, 4, 2, 2, '7'); px(c, 1, 5, '0'); rect(c, 4, 4, 2, 2, '7'); px(c, 4, 5, '0'); rect(c, 2, 7, 3, 1, '0');
   });
   defArt('raincloud' + f, 17, 10, c => {
     ellipse(c, 8, 5, 8, 4, '0'); ellipse(c, 8, 5, 7, 3, '4'); disc(c, 5, 3, 3, '4'); disc(c, 11, 3, 3, '4');
@@ -2821,7 +2827,7 @@ const MINI = {
   '.': ['.', '.', '.', '.', '#'], ',': ['.', '.', '.', '#', '#'], "'": ['#', '#', '.', '.', '.'], '!': ['#', '#', '#', '.', '#'],
   ':': ['.', '#', '.', '#', '.'], '?': ['##.', '..#', '.#.', '...', '.#.'], '>': ['#..', '.#.', '..#', '.#.', '#..'],
   '_': ['...', '...', '...', '...', '###'], '-': ['...', '...', '###', '...', '...'], '/': ['..#', '..#', '.#.', '#..', '#..'],
-  '%': ['#.#', '..#', '.#.', '#..', '#.#'], '+': ['...', '.#.', '###', '.#.', '...'],
+  '%': ['##..#', '##.#.', '..#..', '.#.##', '#..##'], '+': ['...', '.#.', '###', '.#.', '...'],
 };
 const MINI_DIA = { 'Ç': ['C', 'ced'], 'Ş': ['S', 'ced'], 'Ğ': ['G', 'bar'], 'İ': ['I', 'dot'], 'Ö': ['O', 'uml'], 'Ü': ['U', 'uml'] };
 function miniGlyph(ch) {
@@ -3094,7 +3100,9 @@ function drawLabelBox(ctx, x, y, word, bump) {
   scaled(ctx, x, y + dy, 2, c => spr(c, 'boxblank', x, y + dy));
   const lines = String(word).split('\n'), h = lines.length * 10 + 3, top = y + dy + 16 - Math.round(h / 2);
   rect(ctx, x, top, 32, h, '0'); rect(ctx, x, top + 1, 32, h - 2, 'n');
-  lines.forEach((l, i) => text(ctx, l, x + 16, top + 2 + i * 10, { c: 's', align: 'center' }));
+  lines.forEach((l, i) => textWidth(l) > 30
+    ? mtext(ctx, l, x + 16, top + 3 + i * 10, { c: 's', align: 'center', box: [x, top, 32, h] })
+    : text(ctx, l, x + 16, top + 2 + i * 10, { c: 's', align: 'center', box: [x, top, 32, h] }));
 }
 
 if (typeof globalThis !== 'undefined') Object.assign(globalThis, { MINI, mtext, miniWidth, flag, FLAG_CODES, SKIN_POST, BELT_ICON, drawLabelBox, HELLOS });
@@ -3262,7 +3270,7 @@ const SAY = {
   'ÇAĞLA':  { enemies: ['KDV MAHSUP', 'ZAM İPTAL', 'TAHSİL EDİLDİ'], items: ['ONAYLANDI', 'BÜTÇE YERİNDE'], box: 'BÜTÇE!' },
   'DAMLA':  { enemies: ['ACİL DEĞİLMİŞ', 'MEŞGULE ATILDI', 'TOPLANTI İPTAL'], items: ['MAİL ONAYLANDI', 'KAFEİN'], box: 'ASAP!' },
   'DİDEM':  { enemies: ['İZİN ONAY', 'KADROYA ALINDI', 'TOPLANTI BİTTİ'], items: ['TEŞEKKÜRLER', 'TAZE ÇAY'], box: 'KADRO!' },
-  'NAZLI':  { enemies: ['SAAT AYARLANDI', 'VİZE ÇIKTI', 'ÇEVRİLDİ'], items: ['YENİ ÜLKE', 'FERAHLADI'], box: 'VİZE!' },
+  'NAZLI':  { enemies: ['SAAT AYARLANDI', 'VİZE ÇIKTI', 'ÇEVRİLDİ'], items: ['YENİ ÜLKE', 'FERAHLADI'], box: 'PASAPORT!' },
   'ÖMER':   { enemies: ['FONT SEÇİLDİ', 'RENK TAMAM', 'REVİZYON BİTTİ'], items: ['FİKİR', 'ESKİZ'], box: 'REV.!' },
   'SİMTEN': { enemies: ['KABLO TOPLANDI', 'KURULDU', 'HAVA AÇTI'], items: ['KAYIT', 'ÇEKİM TAMAM'], box: 'SET!' },
 };
@@ -3638,9 +3646,23 @@ function drawPits(ctx, G, cam, th) {
     if (q.x1 < cam || q.x0 > cam + W) continue;
     const top = FLOOR, w = q.x1 - q.x0;
     const style = q.style === 'mover' && th.pit === 'canvas' ? 'sea' : th.pit;
-    if (style === 'debt') {             // ÇAĞLA: negative balance
-      rect(ctx, q.x0, top, w, H - top, 'n'); dither(ctx, q.x0, top, w, 20, '0', 0.5); dither(ctx, q.x0, top + 30, w, H, 'o', 0.18);
-      for (let x = q.x0 + 6; x < q.x1 - 10; x += 22) text(ctx, '-₺', x, top + 18 + ((x >> 3) % 3) * 12, { c: 'o' });
+    if (style === 'paperpile') {        // ÇAĞLA (v2.4): a bottomless pile of invoices and files, loose sheets fluttering at the edges
+      rect(ctx, q.x0, top, w, H - top, '1');
+      for (let row = 0; row < 6; row++) {
+        const yy = top + 3 + row * 8, fill = row < 2 ? '7' : row < 4 ? '6' : '5';
+        for (let x = q.x0 - 6 + ((row * 5 + (q.x0 >> 4)) % 11); x < q.x1; x += 13) {
+          const xx = Math.max(q.x0, x), ww = Math.min(x + 12, q.x1) - xx; if (ww < 4) continue;
+          const tilt = ((x >> 2) + row) % 3 - 1;
+          rect(ctx, xx, yy + tilt, ww, 7, '0'); rect(ctx, xx + 1, yy + tilt + 1, ww - 2, 5, fill);
+          if (ww > 6) { rect(ctx, xx + 2, yy + tilt + 2, ww - 5, 1, '4'); rect(ctx, xx + 2, yy + tilt + 4, Math.max(1, ww - 7), 1, (x + row) % 2 ? '9' : '4'); }
+        }
+      }
+      dither(ctx, q.x0, top + 18, w, H, '1', 0.4); dither(ctx, q.x0, top + 30, w, H, '0', 0.55); dither(ctx, q.x0, top, w, 3, '0', 0.5);
+      for (let i = 0; i < 4; i++) {      // loose sheets (render only: G.frame drives them, the sim never reads this)
+        const side = i & 1, life = ((G.frame + i * 37 + q.x0) % 90) / 90, fx = (side ? q.x1 - 7 : q.x0 + 2) + R(Math.sin(life * 6.3 + i) * 3), fy = top + 6 - R(life * 22);
+        const fl = (G.frame >> 3) + i & 1;
+        rect(ctx, fx, fy, fl ? 5 : 4, fl ? 4 : 5, '0'); rect(ctx, fx + 1, fy + 1, fl ? 3 : 2, fl ? 2 : 3, '7');
+      }
     } else if (style === 'canvas') {    // ÖMER: blank canvas
       rect(ctx, q.x0, top - 2, w, H - top + 2, '7'); rect(ctx, q.x0, top - 2, 2, H, 'k'); rect(ctx, q.x1 - 2, top - 2, 2, H, 'k'); dither(ctx, q.x0, top + 20, w, H, '6', 0.4);
     } else if (style === 'sea') {       // ÖMER movers: the Bosphorus
@@ -4062,8 +4084,10 @@ function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } cat
 // CONFIG.SCORE_ENDPOINT empty  -> local mock in localStorage (no network).
 // CONFIG.SCORE_ENDPOINT set    -> Google Apps Script web app (docs/SETUP.md):
 //   POST text/plain JSON (a "simple" CORS request: no preflight), GET ?action=top
-// Failed sends stay in a queue (localStorage) and are retried on the next
-// load, when the browser comes back online, and from the retry button.
+// v2.4: "busy", a network error or a timeout is retried 3 times after random waits (1-3 s, 3-6 s, 6-12 s);
+// if it still fails the attempt stays in a queue (localStorage) and is sent again on the next load, from the
+// leaderboard screen (on open and every 15 s), when the browser comes back online and from the button.
+// The server keeps one row per attempt (client ts), so sending twice never writes twice.
 // ---------------------------------------------------------------------------
 const NET = (() => {
   const LS = {
@@ -4124,22 +4148,41 @@ const NET = (() => {
   // ---- queue -----------------------------------------------------------------------------------
   function queue() { return LS.get('aoa_queue', []); }
   function setQueue(q) { LS.set('aoa_queue', q); }
-  async function submit(rec) {
-    const q = queue(); if (!q.some(x => x.ts === rec.ts)) { q.push(rec); setQueue(q); }
+  const RETRY_DELAYS = [[1000, 3000], [3000, 6000], [6000, 12000]];
+  const T = { wait: ms => new Promise(r => setTimeout(r, ms)), rand: () => Math.random() };   // replaceable in tools/loadtest.js
+  // one send; busy / network / timeout / a page that is not JSON = "try again later"
+  async function postOnce(rec) {
     try {
       const res = await post(rec);
-      if (res && res.error === 'busy') return { ok: false, error: 'network', detail: 'busy' };   // server lock busy: keep queued
-      // any other answer from the server (ok, limit, invalid) ends the retry
-      setQueue(queue().filter(x => x.ts !== rec.ts));
-      if (res && res.ok) markSent(rec);
+      if (!res || res.error === 'busy') return { ok: false, error: 'busy', retry: true };
       return res;
-    } catch (e) { return { ok: false, error: 'network', detail: String(e && e.message || e) }; }
+    } catch (e) { return { ok: false, error: 'network', retry: true, detail: String(e && e.message || e) }; }
   }
-  async function flush() {
-    for (const rec of queue()) { const r = await submit(rec); if (!r.ok && r.error === 'network') break; }
+  function done(rec, res) { setQueue(queue().filter(x => x.ts !== rec.ts)); if (res && res.ok) markSent(rec); }
+  // onTry(n, max) is told before every try (the screen shows "tekrar deneniyor 2/4")
+  async function submit(rec, onTry) {
+    const q = queue(); if (!q.some(x => x.ts === rec.ts)) { q.push(rec); setQueue(q); }
+    let res, n = 0;
+    for (; n <= RETRY_DELAYS.length; n++) {
+      if (n) { const [a, b] = RETRY_DELAYS[n - 1]; await T.wait(a + T.rand() * (b - a)); }
+      if (onTry) onTry(n + 1, RETRY_DELAYS.length + 1);
+      res = await postOnce(rec);
+      if (!res.retry) break;
+    }
+    if (res.retry) return { ok: false, error: 'queued', tries: n, detail: res.error };   // kept on the phone, sent later
+    done(rec, res); res.tries = n + 1;
+    return res;
+  }
+  let flushing = null;
+  function flush() {          // one try per queued attempt; stops at the first "later"
+    if (mock() || flushing) return flushing || Promise.resolve();
+    flushing = (async () => {
+      for (const rec of queue()) { const r = await postOnce(rec); if (r.retry) break; done(rec, r); }
+    })().finally(() => { flushing = null; });
+    return flushing;
   }
   if (typeof window !== 'undefined') window.addEventListener('online', () => { flush(); });
-  return { normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS };
+  return { normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS, RETRY_DELAYS, T };
 })();
 
 ;
@@ -4395,7 +4438,7 @@ function drawBoardScreen(ctx, t, st) {
     const k = me ? 'r' : i < 3 ? '7' : '6';
     text(ctx, (i + 1) + '.', 34, y, { s: 2, c: k, align: 'right' });
     text(ctx, String(r.name || '').slice(0, 13), 42, y, { s: 2, c: k });
-    text(ctx, upTR(r.char || '').slice(0, 6), 250, y + 3, { c: me ? 'r' : '5', align: 'right' });
+    text(ctx, upTR(r.char || '').slice(0, 6), 234, y + 3, { c: me ? 'r' : '5', align: 'right' });   // v2.4: clear of a 6-digit score
     text(ctx, fmtNum(r.score), 310, y, { s: 2, c: k, align: 'right' });
   });
   // you
@@ -4405,11 +4448,15 @@ function drawBoardScreen(ctx, t, st) {
   const mine = st.mine || [];
   mine.forEach((a, i) => text(ctx, (i + 1) + ') ' + fmtNum(a.score) + ' ' + upTR(a.char || '').slice(0, 6), 334, 70 + i * 14, { c: '6' }));
   const best = mine.reduce((m, a) => Math.max(m, a.score), 0);
-  text(ctx, 'EN İYİ', 399, 124, { c: '5', align: 'center' }); text(ctx, fmtNum(best), 399, 136, { s: 2, c: 'r', align: 'center' });
+  text(ctx, 'EN İYİ', 399, 116, { c: '5', align: 'center' }); text(ctx, fmtNum(best), 399, 128, { s: 2, c: 'r', align: 'center' });
   const left = st.left;
-  text(ctx, 'KALAN HAK', 399, 162, { c: '5', align: 'center' }); text(ctx, String(left), 399, 174, { s: 2, c: left > 0 ? 'h' : 'o', align: 'center' });
-  if (st.note) text(ctx, st.note, 399, 196, { c: st.noteK || '5', align: 'center' });
-  if (NET.mock()) text(ctx, 'YEREL MOD', 399, 208, { c: '4', align: 'center' });
+  text(ctx, 'KALAN HAK', 399, 150, { c: '5', align: 'center' }); text(ctx, String(left), 399, 162, { s: 2, c: left > 0 ? 'h' : 'o', align: 'center' });
+  if (st.note) {          // v2.4: a long note wraps (≤ 24 letters a line) inside the panel
+    const ls = []; for (const w of String(st.note).split(' ')) { const l = ls.length ? ls[ls.length - 1] + ' ' + w : w; if (ls.length && l.length <= 24) ls[ls.length - 1] = l; else ls.push(w); }
+    const y0 = ls.length > 1 ? 181 : 188;
+    ls.slice(0, 3).forEach((l, i) => text(ctx, l, 399, y0 + i * 10, { c: st.noteK || '5', align: 'center', box: [324, 26, 150, 196] }));
+  }
+  if (NET.mock()) text(ctx, 'YEREL MOD', 399, 211, { c: '4', align: 'center' });
   if (left > 0) uiButton(ctx, 'again', 'TEKRAR DENE', 160, 234, { k: 'h', s: 2 });
   else uiButton(ctx, 'home', 'BAŞA DÖN', 160, 234, { k: '5', s: 2 });
   if (NET.queue().length) uiButton(ctx, 'flush', 'BEKLEYENİ GÖNDER', 399, 238, { k: 'q', s: 1 });
@@ -4720,11 +4767,13 @@ function saveScore() {
 function sendScore(rec) {
   const st = APP.name; if (!rec) return;
   st.busy = true; st.failed = false; st.msg = '';
-  NET.submit(rec).then(res => {
-    st.busy = false;
+  NET.submit(rec, (n, max) => { if (n > 1) { st.msg = 'SUNUCU YOĞUN, TEKRAR DENENİYOR (' + n + '/' + max + ')'; st.msgK = 'q'; } }).then(res => {
+    st.busy = false; st.msg = '';
     if (res && res.ok) { APP.board.top = res.top || []; openBoard(res); }
     else if (res && res.error === 'limit') { openBoard(res); APP.board.note = 'SUNUCU: ' + CONFIG.MAX_ATTEMPTS + ' HAK DOLMUŞ'; APP.board.noteK = 'o'; }
-    else if (res && res.error === 'invalid') { openBoard(res); APP.board.note = 'SKOR KABUL EDİLMEDİ'; APP.board.noteK = 'o'; }
+    // v2.4: still no answer after 3 retries: the attempt waits on the phone and goes out by itself later
+    else if (res && res.error === 'queued') { openBoard({ queued: true }); APP.board.note = 'SKORUN TELEFONDA SAKLANDI, BİRAZDAN TEKRAR GÖNDERİLECEK'; APP.board.noteK = 'q'; }
+    else if (res && res.error) { openBoard(res); APP.board.note = 'SKOR KABUL EDİLMEDİ'; APP.board.noteK = 'o'; }
     else { st.failed = true; st.msg = 'SKOR KAYDEDİLEMEDİ, TEKRAR DENE'; st.msgK = 'o'; }
   });
 }
@@ -4740,8 +4789,15 @@ function openBoard(res) {
     note: NET.queue().length ? 'GÖNDERİLMEYİ BEKLEYEN: ' + NET.queue().length : '', noteK: 'q' };
   mergeServer(res);
   goto('board');
-  if (!res) NET.fetchTop(norm).then(r => { mergeServer(r); APP.board.loading = false; }).catch(() => { APP.board.loading = false; APP.board.top = APP.board.top.length ? APP.board.top : NET.localBoard(); APP.board.note = 'TABLO ŞU AN YÜKLENEMEDİ'; APP.board.noteK = 'o'; });
+  if (!res) NET.flush().then(() => NET.fetchTop(norm)).then(r => { mergeServer(r); APP.board.loading = false; afterFlush(); }).catch(() => { APP.board.loading = false; APP.board.top = APP.board.top.length ? APP.board.top : NET.localBoard(); APP.board.note = 'TABLO ŞU AN YÜKLENEMEDİ'; APP.board.noteK = 'o'; });
 }
+function afterFlush() { if (APP.board && !NET.queue().length && /^(SKORUN TELEFONDA|GÖNDERİLMEYİ BEKLEYEN)/.test(APP.board.note || '')) { APP.board.note = 'BEKLEYEN SKOR GÖNDERİLDİ'; APP.board.noteK = 'h'; } }
+// v2.4: on the leaderboard, waiting attempts are sent again every 15 s (then the table is refreshed)
+setInterval(() => {
+  if (APP.state !== 'board' || NET.mock() || !NET.queue().length) return;
+  const norm = NET.normName(APP.name.name);
+  NET.flush().then(() => NET.fetchTop(norm)).then(r => { mergeServer(r); afterFlush(); }).catch(() => {});
+}, 15000);
 
 // ---- the loop: fixed 60 Hz steps, render once per display frame ----------------------------------------------------
 const STEP_MS = 1000 / 60;
