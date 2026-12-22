@@ -45,7 +45,7 @@ html, body {
 <form id="nameform" action="#" autocomplete="on"><input id="namein" name="name" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Ad Soyad"></form>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// ADAPTE OL! — build 2026-12-22 15:55 (880c6bd2)
+// ADAPTE OL! — build 2026-12-22 16:24 (39c87d46)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -66,8 +66,7 @@ var CONFIG = {
   // The real score table opens at this moment (Friday, Turkish time). Before it every save goes to "test_scores";
   // the server switches by itself, and attempts made before it do not count afterwards.
   LIVE_FROM: '2026-12-25T09:00:00+03:00',
-  // The contest closes here: later runs are not saved. A run saved before it may still arrive for 15 minutes (server).
-  LIVE_UNTIL: '2026-12-25T18:00:00+03:00',
+  // There is no fixed end: the contest is closed by hand (node tools/yarisma.js kapat); the game learns it from the server.
   MAX_ATTEMPTS: 3,          // per person (normalised full name), best score counts
   LEADERBOARD_SIZE: 10,
   STUDIO: 'WPP PRODUCTION',
@@ -4129,7 +4128,15 @@ const NET = (() => {
   function dropLocalAttempt(rec) {   // the server did not count it (contest closed)
     const all = LS.get('aoa_attempts', {}); all[rec.nameNorm] = (all[rec.nameNorm] || []).filter(a => a.ts !== rec.ts); LS.set('aoa_attempts', all);
   }
-  const closed = () => Date.now() >= Date.parse(CONFIG.LIVE_UNTIL);
+  // closed by hand on the server: every answer that says so is remembered (the title screen shows it)
+  let shut = false;
+  const learn = r => { if (r && (typeof r.closed === 'boolean')) shut = r.closed; return r; };
+  const closed = () => shut;
+  let asked = 0;
+  function checkClosed() {     // title screen: at most one question a minute
+    if (mock() || Date.now() - asked < 60000) return Promise.resolve();
+    asked = Date.now(); return fetchTop('').then(() => {}, () => { asked = 0; });
+  }
   function markSent(rec) {
     const all = LS.get('aoa_attempts', {}); const l = all[rec.nameNorm] || [];
     for (const a of l) if (a.ts === rec.ts) a.sent = true; LS.set('aoa_attempts', all);
@@ -4149,14 +4156,14 @@ const NET = (() => {
     }
     const r = await withTimeout(fetch(CONFIG.SCORE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(rec), redirect: 'follow' }), CONFIG.NET_TIMEOUT_MS);
     if (!r.ok) throw new Error('http ' + r.status);
-    return await r.json();
+    return learn(await r.json());
   }
   async function fetchTop(norm) {
     if (mock()) return { ok: true, top: localBoard(), mock: true };
     const u = CONFIG.SCORE_ENDPOINT + (CONFIG.SCORE_ENDPOINT.includes('?') ? '&' : '?') + 'action=top' + (norm ? '&name=' + encodeURIComponent(norm) : '');
     const r = await withTimeout(fetch(u, { redirect: 'follow' }), CONFIG.NET_TIMEOUT_MS);
     if (!r.ok) throw new Error('http ' + r.status);
-    return await r.json();
+    return learn(await r.json());
   }
   // ---- queue -----------------------------------------------------------------------------------
   function queue() { return LS.get('aoa_queue', []); }
@@ -4195,7 +4202,7 @@ const NET = (() => {
     return flushing;
   }
   if (typeof window !== 'undefined') window.addEventListener('online', () => { flush(); });
-  return { closed, normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS, RETRY_DELAYS, T };
+  return { closed, checkClosed, normName, displayName, localAttempts, addLocalAttempt, attemptsLeft, localBoard, submit, fetchTop, flush, queue, mock, LS, RETRY_DELAYS, T };
 })();
 
 ;
@@ -4701,7 +4708,7 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { const k = KMAP[e.code]; if (k) KEYS[k] = false; });
-document.addEventListener('visibilitychange', () => { if (document.hidden && APP.state === 'play') APP.paused = true; KEYS.left = KEYS.right = KEYS.jump = false; PTRS.clear(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && APP.state === 'title') NET.checkClosed(); if (document.hidden && APP.state === 'play') APP.paused = true; KEYS.left = KEYS.right = KEYS.jump = false; PTRS.clear(); });
 window.addEventListener('blur', () => { KEYS.left = KEYS.right = KEYS.jump = false; });
 NAMEIN.addEventListener('input', () => { APP.name.name = NAMEIN.value.replace(/[^A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛû' \-]/g, '').slice(0, 40); NAMEIN.value = APP.name.name; APP.name.msg = ''; });
 NAMEIN.addEventListener('focus', () => { APP.name.focused = true; setTimeout(layout, 300); });
@@ -4722,6 +4729,7 @@ function tryFullscreen() {
 
 // ---- actions -------------------------------------------------------------------------------------------------------
 function goto(state) {
+  if (state === 'title') NET.checkClosed();
   APP.state = state; APP.t = 0; UI.hot = null;
   document.body.classList.toggle('playing', state === 'play');
   if (state === 'name') { NAMEIN.value = APP.name.name; APP.name.msg = ''; APP.name.failed = false; APP.name.busy = false; APP.name.flashId = null; if (!APP.touch && !portrait()) setTimeout(() => NAMEIN.focus(), 50); }
