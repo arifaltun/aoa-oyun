@@ -45,7 +45,7 @@ html, body {
 <form id="nameform" action="#" autocomplete="on"><input id="namein" name="name" type="text" maxlength="40" autocomplete="name" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Ad Soyad"></form>
 <noscript>Bu oyun için JavaScript gerekli.</noscript>
 <script>
-// ADAPTE OL! — build 2026-12-22 14:34 (b3350ac4)
+// ADAPTE OL! — build 2026-12-22 14:44 (198d0e51)
 // ---- src/config.js ----
 'use strict';
 // ---------------------------------------------------------------------------
@@ -63,6 +63,9 @@ var CONFIG = {
   // Google Apps Script web app URL (see docs/SETUP.md). Empty = local mock
   // (scores stay in this browser's localStorage, nothing is sent anywhere).
   SCORE_ENDPOINT: 'https://script.google.com/macros/s/AKfycbyWriZ_mh1Osiyi2ZQkKRac11B4LfMjF16PKDwjddFmDjjVLgk7bnrhmK-PiBnXanjXug/exec',
+  // The real score table opens at this moment (Friday, Turkish time). Before it every save goes to "test_scores";
+  // the server switches by itself, and attempts made before it do not count afterwards.
+  LIVE_FROM: '2026-12-25T00:00:00+03:00',
   MAX_ATTEMPTS: 3,          // per person (normalised full name), best score counts
   LEADERBOARD_SIZE: 10,
   STUDIO: 'WPP PRODUCTION',
@@ -4112,7 +4115,11 @@ const NET = (() => {
   }
   const mock = () => !CONFIG.SCORE_ENDPOINT;
   // ---- local records ---------------------------------------------------------------------------
-  function localAttempts(norm) { return LS.get('aoa_attempts', {})[norm] || []; }
+  // attempts made before the real table opened (CONFIG.LIVE_FROM) were trials: once it is open they no longer count
+  function localAttempts(norm) {
+    const l = LS.get('aoa_attempts', {})[norm] || [], from = Date.parse(CONFIG.LIVE_FROM);
+    return Date.now() >= from ? l.filter(a => a.ts >= from) : l;
+  }
   function addLocalAttempt(rec) {
     const all = LS.get('aoa_attempts', {}); (all[rec.nameNorm] = all[rec.nameNorm] || []).push({ score: rec.score, char: rec.char, ts: rec.ts, sent: false, attempt: rec.attempt });
     LS.set('aoa_attempts', all);
